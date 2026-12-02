@@ -4,9 +4,10 @@ Plateforme web pour l'analyse, la prédiction et l'amélioration de la
 productivité des étudiants, avec un assistant conversationnel branché
 sur les résultats réels.
 
-Cette version est l'initialisation technique. Elle fournit l'arborescence,
-l'API, la page d'accueil, PostgreSQL et Docker. Elle ne contient ni jeu de
-données, ni modèle entraîné, ni tableau de bord métier.
+Cette version fournit l'arborescence, l'API, la page d'accueil, PostgreSQL
+et Docker, ainsi que la préparation des données, l'analyse exploratoire et
+le modèle de prédiction (voir « Données et modèle »). Le jeu de données
+n'est pas versionné et aucun tableau de bord métier n'est encore affiché.
 
 Le dépôt se clone tel quel. Le dossier local peut s'appeler autrement
 que le nom du dépôt : tous les chemins partent de la racine du projet.
@@ -20,7 +21,7 @@ data/raw          CSV déposés à la main (train, test, sample_submission)
 data/processed    Jeux préparés, non versionnés
 notebooks/        Analyse exploratoire
 src/              Traitement, analyses, modèles, SHAP, recommandations
-models/           Futurs modèles sauvegardés, non versionnés
+models/           Préprocesseur, rapports et modèle final, non versionnés
 docs/             Traçabilité du cahier des charges
 ```
 
@@ -237,12 +238,56 @@ Ouvrir `notebooks/01_analyse_exploratoire.ipynb` depuis la racine du dépôt
 ou depuis `notebooks/`. Le notebook signale les fichiers absents et ne
 fabrique pas de résultat à leur place.
 
+## Données et modèle
+
+### Récupérer le jeu Kaggle
+
+1. Ouvrir la compétition Kaggle
+   [Student Productivity Prediction Challenge](https://www.kaggle.com/competitions/student-performance-prediction-machine-learning-challenge),
+   avec un compte Kaggle.
+2. Rejoindre la compétition et accepter ses règles : sans cela, le
+   téléchargement est refusé.
+3. Télécharger les fichiers (onglet *Data*, *Download All*).
+4. Extraire `train.csv`, `test.csv` et `sample_submission.csv`.
+5. Les placer dans `data/raw/`, sans les renommer ni les modifier.
+
+Ces fichiers ne sont pas versionnés. Le détail des fichiers produits et des
+décisions de préparation est dans [data/README.md](data/README.md).
+
+### Tout reproduire
+
+Depuis la racine du dépôt, environnement virtuel activé, dans cet ordre
+(chaque étape lit les fichiers de la précédente) :
+
+```bash
+python -m src.data_processing.pipeline        # data/raw -> data/processed + models/preprocesseur.joblib
+python -m src.machine_learning.training       # comparaison des 4 modèles -> models/comparaison_modeles.json
+python -m src.machine_learning.selection      # sélection des variables -> models/selection_variables.json
+python -m src.machine_learning.tuning         # hyperparamètres -> models/optimisation_hyperparametres.json
+python -m src.machine_learning.model_store    # modèle final -> models/modele_final.joblib et .json
+```
+
+Les commandes sont les mêmes sous Windows. Les résultats sont commentés dans
+`notebooks/01_analyse_exploratoire.ipynb` et `notebooks/02_modelisation.ipynb`.
+
+### Résultat principal
+
+Le modèle retenu est une **régression linéaire** sur six variables :
+`study_hours_per_day`, `focus_score`, `sleep_hours`, `phone_usage_hours`,
+`stress_level` et `attendance_percentage`. Elle obtient la plus faible RMSE
+en validation croisée devant XGBoost, la forêt aléatoire et l'arbre de
+décision ; sur le jeu de validation, RMSE ≈ 0,003 point et R² ≈ 1.
+
+Ce score presque parfait vient du jeu **synthétique** : la cible y est une
+formule linéaire exacte de ces six variables, l'erreur restante n'étant que
+l'arrondi au centième. Il ne faut pas l'attendre sur des données réelles,
+et les prédictions restent présentées comme des estimations.
+
 ## Ce qui n'est pas encore développé
 
 - Comptes, authentification et écrans administrateur ou étudiant.
-- Lecture, nettoyage et indicateurs du jeu de données.
-- Entraînement, comparaison, explicabilité et recommandations.
-- Formulaire de prédiction et historique.
+- Explicabilité SHAP et recommandations.
+- Routes de l'API pour les indicateurs et la prédiction, formulaire et historique.
 - Dialogue avec un modèle de langage.
 
-La prochaine phase est l'étude du dataset et l'analyse exploratoire.
+La prochaine phase est l'explicabilité SHAP du modèle final.
