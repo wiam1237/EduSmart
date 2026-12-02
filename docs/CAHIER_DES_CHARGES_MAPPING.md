@@ -1,86 +1,107 @@
 # Cahier des charges — matrice de traçabilité
 
-Ce document relie chaque exigence au module qui la prendra en charge.
-L'initialisation prépare les emplacements et les contrats. Elle n'implémente
-pas encore les traitements, les modèles ni les écrans métier.
+Ce document relie chaque exigence au module qui la prend en charge.
+L'initialisation a préparé les emplacements et les contrats. Les semaines 1
+et 2 ont réalisé la préparation des données, l'analyse exploratoire, les
+indicateurs et la modélisation (comparaison, sélection, optimisation, modèle
+final). L'explicabilité SHAP, l'API métier, les recommandations, l'assistant
+et les écrans restent à faire.
 
 Statuts utilisés :
 
-- **Prêt** : élément utilisable dès cette étape.
+- **Prêt** : élément réalisé et utilisable ; la colonne Composants donne le fichier qui le réalise.
 - **Préparé** : emplacement, contrat ou règle fixé, implémentation à venir.
 - **Hors étape** : explicitement reporté, sans simulation de résultat.
 
-Les prédictions futures seront des estimations. Le jeu Kaggle
+Les prédictions sont des estimations. Le jeu Kaggle
 (`train.csv`, `test.csv`, `sample_submission.csv`) sert à l'entraînement
 et à l'évaluation. Les saisies des utilisateurs et leur historique
-seront stockés à part, dans PostgreSQL. Le jeu Kaggle ne sera pas présenté
+seront stockés à part, dans PostgreSQL. Le jeu Kaggle n'est pas présenté
 comme un suivi longitudinal.
 
 ## Plateforme
 
 | Exigence | Module | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- | --- |
-| Collecter et gérer les données étudiants | Data | `src/data_processing/`, futur service `backend/app/services/data` | Les trois CSV sont lus depuis `data/raw` ; les jeux préparés sont écrits dans `data/processed` | Préparé |
-| Analyser habitudes et comportements | Data Science | `src/exploratory_analysis/` | Les analyses listées plus bas s'appuient sur les colonnes réellement présentes | Préparé |
-| Prédire un score de productivité | Machine Learning | `src/machine_learning/`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Préparé |
-| Identifier les facteurs d'influence | Data Science, explicabilité | `src/exploratory_analysis/`, `src/explainability/` | Les facteurs affichés proviennent du calcul, pas d'une liste figée | Préparé |
+| Collecter et gérer les données étudiants | Data | `src/data_processing/pipeline.py`, futur service `backend/app/services/data` | Les trois CSV sont lus depuis `data/raw` ; les jeux préparés sont écrits dans `data/processed` | Prêt pour la lecture et la préparation (`pipeline.py`) ; gestion par l'administrateur préparée |
+| Analyser habitudes et comportements | Data Science | `notebooks/01_analyse_exploratoire.ipynb`, `src/exploratory_analysis/indicators.py` | Les analyses listées plus bas s'appuient sur les colonnes réellement présentes | Prêt |
+| Prédire un score de productivité | Machine Learning | `src/machine_learning/model_store.py`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Prêt côté modèle (`predire_un_etudiant`) ; route et formulaire préparés |
+| Identifier les facteurs d'influence | Data Science, explicabilité | `src/exploratory_analysis/indicators.py`, `src/explainability/` | Les facteurs affichés proviennent du calcul, pas d'une liste figée | Prêt pour les facteurs associés (corrélations) ; SHAP préparé |
 | Expliquer avec SHAP | Explicabilité | `src/explainability/` | Importance globale et contribution d'une prédiction individuelle | Préparé |
 | Recommandations personnalisées | Recommandations | `src/recommendations/` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant | Préparé |
-| Tableaux de bord interactifs | Data Science, frontend | indicateurs dans `src/exploratory_analysis/`, futures pages React | Chaque indicateur affiché a une source calculée | Préparé |
+| Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, futures pages React | Chaque indicateur affiché a une source calculée | Prêt pour le calcul des indicateurs ; pages React préparées |
 | Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/` | Aucune statistique n'est produite si elle n'est pas stockée | Préparé |
 | Administration des utilisateurs, des données et du suivi | Administration | rôle `administrateur`, futurs routeurs admin | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas | Préparé |
 | Deux rôles seulement | Authentification | `backend/app/core/roles.py` | L'énumération contient uniquement `administrateur` et `etudiant` | Prêt |
 
 ## Module Data
 
+Point d'entrée : `python -m src.data_processing.pipeline`. Chaque étape est
+décrite, avec ses comptes de lignes, dans `data/processed/rapport_preparation.json`.
+Tests : `backend/tests/test_pipeline.py`.
+
 | Exigence | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- |
-| Import de `train.csv`, `test.csv`, `sample_submission.csv` | `src/data_processing/contract.py`, `data/raw/` | `inspect_raw_files()` reflète la présence réelle des trois fichiers | Prêt pour le contrôle de présence ; lecture pandas hors étape |
-| Exploration et validation | `notebooks/01_analyse_exploratoire.ipynb`, `src/exploratory_analysis/` | Le notebook s'arrête sur un état explicite si un fichier manque | Préparé |
-| Valeurs manquantes, doublons, valeurs aberrantes | étape du `PIPELINE_STEPS` | Un rapport compte les lignes modifiées ou écartées | Préparé |
-| Encodage des variables catégorielles | `src/data_processing/` | Les colonnes catégorielles du fichier réel sont encodées, les autres inchangées dans leur rôle | Préparé |
-| Normalisation numérique lorsque nécessaire | `src/data_processing/` | La normalisation est justifiée par le modèle qui la requiert | Préparé |
-| Séparation entraînement / évaluation | `src/data_processing/`, `src/machine_learning/` | Le jeu d'évaluation n'est pas réutilisé pour ajuster le modèle | Préparé |
-| Stockage des données préparées | `data/processed/` | Les fichiers produits sont ignorés par Git | Préparé |
+| Import de `train.csv`, `test.csv`, `sample_submission.csv` | `src/data_processing/contract.py`, `src/data_processing/pipeline.py`, `data/raw/` | `inspect_raw_files()` reflète la présence réelle des trois fichiers ; le pipeline les lit sans les modifier | Prêt |
+| Exploration et validation | `notebooks/01_analyse_exploratoire.ipynb` (section 1), `src/data_processing/pipeline.py` (étape `exploration_validation`) | Le notebook s'arrête sur un état explicite si un fichier manque ; le pipeline contrôle les colonnes attendues | Prêt |
+| Valeurs manquantes, doublons, valeurs aberrantes | `src/data_processing/pipeline.py` (étapes `missing_values`, `duplicates`, `outliers`) | Un rapport compte les lignes modifiées ou écartées | Prêt |
+| Encodage des variables catégorielles | `src/data_processing/pipeline.py` (`construire_preprocesseur`) | Les colonnes catégorielles du fichier réel sont encodées, les autres inchangées dans leur rôle | Prêt |
+| Normalisation numérique lorsque nécessaire | `src/data_processing/pipeline.py` (option `--sans-normalisation`) | La normalisation est justifiée par le modèle qui la requiert | Prêt |
+| Séparation entraînement / évaluation | `src/data_processing/pipeline.py` (80/20, `random_state` = 42) | Le jeu d'évaluation n'est pas réutilisé pour ajuster le modèle | Prêt |
+| Stockage des données préparées | `src/data_processing/pipeline.py`, `data/processed/`, `models/preprocesseur.joblib` | Les fichiers produits sont ignorés par Git | Prêt |
 | Mise à jour par l'administrateur | futur service data et route admin | Un étudiant ne peut pas remplacer le jeu d'entraînement | Préparé |
 
 ## Module Data Science
 
+Les analyses sont dans `notebooks/01_analyse_exploratoire.ipynb` (section 2).
+Les indicateurs sont calculés par `src/exploratory_analysis/indicators.py`
+(`calculer_indicateurs`), testés par `backend/tests/test_indicators.py` et
+présentés dans la section 3 du notebook.
+
 | Exigence | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- |
-| Distribution des scores de productivité | `PLANNED_ANALYSES` | Graphique calculé sur le fichier présent | Préparé |
-| Habitudes d'étude | `PLANNED_ANALYSES` | Idem | Préparé |
-| Influence du sommeil | `PLANNED_ANALYSES` | Idem | Préparé |
-| Utilisation des appareils numériques | `PLANNED_ANALYSES` | Idem | Préparé |
-| Relations concentration, stress et productivité | `PLANNED_ANALYSES` | Idem | Préparé |
-| Facteurs associés à la productivité | `PLANNED_ANALYSES` | La liste affichée correspond au calcul | Préparé |
-| Nombre d'étudiants analysés | `DASHBOARD_INDICATORS` | Compte des lignes réellement chargées | Préparé |
-| Score moyen de productivité | `DASHBOARD_INDICATORS` | Moyenne du jeu chargé | Préparé |
-| Répartition des niveaux de productivité | `DASHBOARD_INDICATORS` | Effectifs par niveau présent dans les données | Préparé |
-| Moyenne des heures d'étude | `DASHBOARD_INDICATORS` | Moyenne de la colonne identifiée dans le fichier | Préparé |
-| Moyenne des heures de sommeil | `DASHBOARD_INDICATORS` | Idem | Préparé |
-| Répartition des niveaux de concentration | `DASHBOARD_INDICATORS` | Effectifs par niveau | Préparé |
-| Facteurs les plus associés | `DASHBOARD_INDICATORS` | Cohérent avec l'analyse ou avec SHAP, selon la phase | Préparé |
+| Distribution des scores de productivité | `notebooks/01_analyse_exploratoire.ipynb`, section 2.1 | Graphique calculé sur le fichier présent | Prêt |
+| Habitudes d'étude | idem, section 2.2 | Idem | Prêt |
+| Influence du sommeil | idem, section 2.3 | Idem | Prêt |
+| Utilisation des appareils numériques | idem, section 2.4 | Idem | Prêt |
+| Relations concentration, stress et productivité | idem, section 2.5 | Idem | Prêt |
+| Facteurs associés à la productivité | idem, section 2.8 | La liste affichée correspond au calcul | Prêt |
+| Nombre d'étudiants analysés | `indicators.py`, `nombre_etudiants_analyses` | Compte des lignes réellement chargées | Prêt |
+| Score moyen de productivité | `indicators.py`, `score_moyen_productivite` | Moyenne du jeu chargé | Prêt |
+| Répartition des niveaux de productivité | `indicators.py`, `repartition_niveaux_productivite` | Effectifs par niveau présent dans les données | Prêt |
+| Moyenne des heures d'étude | `indicators.py`, `moyenne_heures_etude` | Moyenne de la colonne identifiée dans le fichier | Prêt |
+| Moyenne des heures de sommeil | `indicators.py`, `moyenne_heures_sommeil` | Idem | Prêt |
+| Répartition des niveaux de concentration | `indicators.py`, `repartition_niveaux_concentration` | Effectifs par niveau | Prêt |
+| Facteurs les plus associés | `indicators.py`, `facteurs_les_plus_associes` | Cohérent avec l'analyse ou avec SHAP, selon la phase | Prêt (corrélations) |
 
-Les noms de colonnes ne sont pas figés dans le code : ils seront lus
-dans les fichiers déposés.
+Les facteurs associés sont des corrélations : une association statistique,
+pas un lien de cause à effet.
 
 ## Module Machine Learning
 
+Les résultats sont commentés dans `notebooks/02_modelisation.ipynb`.
+
 | Exigence | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- |
-| Linear Regression | `CANDIDATE_MODELS` dans `src/machine_learning/registry.py` | Le modèle est entraîné et comparé aux trois autres | Préparé |
-| Decision Tree Regressor | idem | idem | Préparé |
-| Random Forest Regressor | idem | idem | Préparé |
-| XGBoost Regressor | idem, dépendance `xgboost` | idem | Préparé |
-| Sélection des variables pertinentes | `src/machine_learning/` | Les variables retenues sont justifiées et enregistrées avec le modèle | Préparé |
-| Séparation entraînement / validation | `src/machine_learning/` | Jeu de validation distinct du jeu d'ajustement | Préparé |
-| Optimisation des hyperparamètres | `src/machine_learning/` | Grille ou recherche documentée, sans fuite du jeu d'évaluation | Préparé |
-| MAE, MSE, RMSE, R² | `src/evaluation/`, `EVALUATION_METRICS` | Les quatre métriques sont produites pour chaque candidat | Préparé |
-| Sauvegarde et chargement du meilleur modèle | `models/` | Le fichier rechargé redonne la même prédiction sur un exemple connu | Préparé |
-| Prédiction individuelle par formulaire | future route et page étudiant | Le formulaire reprend les variables attendues par le modèle sauvegardé | Préparé |
+| Linear Regression | `src/machine_learning/training.py` (`CANDIDATE_MODELS` dans `registry.py`), résultat dans `models/comparaison_modeles.json` | Le modèle est entraîné et comparé aux trois autres | Prêt |
+| Decision Tree Regressor | idem | idem | Prêt |
+| Random Forest Regressor | idem | idem | Prêt |
+| XGBoost Regressor | idem, dépendance `xgboost` | idem | Prêt |
+| Sélection des variables pertinentes | `src/machine_learning/selection.py`, résultat dans `models/selection_variables.json` | Les variables retenues sont justifiées et enregistrées avec le modèle | Prêt |
+| Séparation entraînement / validation | `src/data_processing/pipeline.py`, validation croisée dans `training.py` et `tuning.py` | Jeu de validation distinct du jeu d'ajustement | Prêt |
+| Optimisation des hyperparamètres | `src/machine_learning/tuning.py`, résultat dans `models/optimisation_hyperparametres.json` | Grille ou recherche documentée, sans fuite du jeu d'évaluation | Prêt |
+| MAE, MSE, RMSE, R² | `src/evaluation/metrics.py` (`EVALUATION_METRICS`) | Les quatre métriques sont produites pour chaque candidat | Prêt |
+| Sauvegarde et chargement du meilleur modèle | `src/machine_learning/model_store.py`, `models/modele_final.joblib`, `models/modele_final.json` | Le fichier rechargé redonne la même prédiction sur un exemple connu (`backend/tests/test_model_store.py`) | Prêt |
+| Prédiction individuelle par formulaire | `predire_un_etudiant` dans `model_store.py`, future route et page étudiant | Le formulaire reprend les variables attendues par le modèle sauvegardé | Préparé (fonction et validation de saisie prêtes, route et page à faire) |
 
-Aucun modèle n'est entraîné pendant l'initialisation.
+Tests : `test_training.py`, `test_selection.py`, `test_tuning.py`,
+`test_metrics.py` et `test_model_store.py` dans `backend/tests/`.
+
+Modèle retenu : régression linéaire sur six variables (`study_hours_per_day`,
+`focus_score`, `sleep_hours`, `phone_usage_hours`, `stress_level`,
+`attendance_percentage`). Le jeu est synthétique : la cible est une formule
+linéaire exacte de ces variables, d'où un R² de validation proche de 1.
+Ce résultat ne se transposerait pas tel quel à des données réelles.
 
 ## Explicabilité, recommandations et assistant
 
