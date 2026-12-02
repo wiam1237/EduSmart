@@ -1,9 +1,9 @@
 """Modèles et métriques imposés par le cahier des charges.
 
-La sélection de variables, la séparation entraînement/validation,
-l'optimisation des hyperparamètres, la sauvegarde du meilleur modèle
-et la prédiction individuelle seront ajoutées ici.
-Les artefacts iront dans le dossier models/ à la racine du dépôt.
+Comparaison : training.py ; sélection des variables : selection.py ;
+optimisation des hyperparamètres : tuning.py ; sauvegarde, chargement du
+modèle final et prédiction individuelle : model_store.py.
+Les artefacts vont dans le dossier models/ à la racine du dépôt (ignoré par Git).
 """
 
 CANDIDATE_MODELS = (
