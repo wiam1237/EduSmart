@@ -58,6 +58,8 @@ partie entraînement seule, puis appliqué tel quel à la validation et à `test
 | `optimisation_hyperparametres.json` | `python -m src.machine_learning.tuning` | Grilles testées, meilleurs réglages, modèle choisi |
 | `modele_final.joblib` | `python -m src.machine_learning.model_store` | Pipeline final (préprocesseur + régression linéaire) |
 | `modele_final.json` | idem | Métadonnées : variables attendues et bornes, coefficients, métriques de validation, versions, exemple de contrôle |
+| `shap_reference.json` | `python -m src.explainability.shap_explainer` | Valeur de base, moyennes de référence et coefficients pour expliquer une prédiction sans relire les CSV ; empreinte du modèle expliqué |
+| `shap_importance_globale.json` | idem | Importance globale : moyenne des \|SHAP\| de chaque variable sur la validation |
 
 ## Décisions de préparation
 
