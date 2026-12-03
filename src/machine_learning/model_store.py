@@ -167,6 +167,8 @@ def construire_modele_final(variables: list[str]) -> Pipeline:
 
 @dataclass
 class ResultatModeleFinal:
+    """Pipeline ajusté, métadonnées à sauvegarder et mesures sur la validation."""
+
     modele: Pipeline
     metadonnees: dict[str, Any]
     X_validation: pd.DataFrame
@@ -338,6 +340,7 @@ def sauvegarder(resultat: ResultatModeleFinal, dossier_modeles: Path | None = No
 
 
 def charger_metadonnees(dossier_modeles: Path | None = None) -> dict[str, Any]:
+    """Relit models/modele_final.json (variables, bornes, coefficients, versions, empreinte)."""
     return _lire_json(_dossier_modeles(dossier_modeles) / NOM_METADONNEES, "python -m src.machine_learning.model_store")
 
 
