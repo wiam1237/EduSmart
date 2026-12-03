@@ -197,6 +197,13 @@ L'API est publiée sur le port 8001 et l'interface sur le port 5173.
 Dans Compose, l'API parle à PostgreSQL par le nom `postgres`, même si
 `.env` contient `127.0.0.1` pour un lancement hors Docker.
 
+L'image de l'API n'embarque ni le code ML ni le modèle : `src/`, `models/` et
+`data/processed/` sont montés en lecture seule. Générer le modèle et le jeu
+préparé avant le premier démarrage (voir « Tout reproduire »), sinon les
+routes de prédiction et d'indicateurs répondent 503 avec la commande à lancer.
+Pour démarrer seulement l'API et sa base : `docker compose up -d backend`,
+puis vérifier http://127.0.0.1:8001/api/health (`"modele": "up"`).
+
 Arrêt :
 
 ```bash
@@ -222,9 +229,17 @@ hors Docker. Le proxy Vite local doit alors viser le même port que l'API.
 ## Backend
 
 L'API (FastAPI) gère les comptes, l'authentification JWT et les deux rôles
-(`administrateur`, `etudiant`). Les tables sont créées par les migrations
+(`administrateur`, `etudiant`), les prédictions expliquées par SHAP, leur
+historique et le tableau de bord. Les tables sont créées par les migrations
 Alembic de `backend/alembic/`. Toutes les commandes se lancent dans
-l'environnement virtuel activé.
+l'environnement virtuel activé. Le détail de chaque route, avec exemples de
+requête et de réponse, est dans [docs/API.md](docs/API.md).
+
+0. Le modèle (`models/`) et le jeu préparé (`data/processed/`) doivent exister.
+   Sinon, les générer depuis la racine (voir « Tout reproduire »). L'API les
+   charge une seule fois au démarrage ; s'ils manquent, elle démarre quand même,
+   le signale dans ses journaux et dans `/api/health` (`"modele": "down"`), et
+   les routes concernées répondent 503 avec la commande à lancer.
 
 1. Démarrer PostgreSQL (à la racine) :
 
@@ -274,7 +289,7 @@ démarrer. Générer une clé :
 
 | Méthode et route | Rôle requis | Rôle |
 | --- | --- | --- |
-| `GET /api/health` | aucun | État de l'API et de PostgreSQL |
+| `GET /api/health` | aucun | État de l'API, de PostgreSQL et du modèle |
 | `POST /api/auth/register` | aucun | Créer un compte étudiant |
 | `POST /api/auth/login` | aucun | Obtenir un jeton (formulaire OAuth2 : `username` = email) |
 | `GET /api/auth/me` | connecté | Compte connecté |
@@ -282,18 +297,46 @@ démarrer. Générer une clé :
 | `PATCH /api/users/me` | connecté | Modifier son nom complet |
 | `POST /api/users/me/password` | connecté | Changer son mot de passe (ancien obligatoire) |
 | `DELETE /api/users/me` | connecté | Supprimer son compte et ses prédictions |
+| `GET /api/predictions/schema` | connecté | Champs du formulaire : libellés, unités, bornes |
+| `POST /api/predictions` | connecté | Prédire un score, l'expliquer (SHAP) et l'enregistrer |
+| `GET /api/predictions/me` | connecté | Son historique, paginé, le plus récent d'abord |
+| `GET /api/predictions/{id}` | connecté (propriétaire) | Consulter une de ses prédictions |
+| `DELETE /api/predictions/{id}` | connecté (propriétaire) | Supprimer une de ses prédictions |
+| `GET /api/dashboard/indicators` | connecté | Indicateurs du jeu Kaggle (pas des utilisateurs) |
+| `GET /api/dashboard/shap-global` | connecté | Importance SHAP globale du modèle |
+| `GET /api/dashboard/me` | connecté | Ses statistiques : nombre, dernier score, évolution |
 | `GET /api/admin/users` | administrateur | Lister les comptes (pagination, filtre par rôle) |
 | `GET /api/admin/users/{id}` | administrateur | Consulter un compte |
 | `PATCH /api/admin/users/{id}` | administrateur | Activer / désactiver, changer le rôle |
 | `DELETE /api/admin/users/{id}` | administrateur | Supprimer un compte et ses prédictions |
+| `GET /api/admin/predictions` | administrateur | Prédictions de tous les comptes (filtre `utilisateur_id`) |
 
 « Connecté » : étudiant ou administrateur avec un compte actif. Sans jeton
 valide : 401 ; compte désactivé ou rôle insuffisant : 403. Le dernier
 administrateur actif ne peut être ni supprimé, ni désactivé, ni rétrogradé (409).
+Une prédiction d'un autre compte répond 404, comme un identifiant inconnu.
 
-Les tests de l'API tournent sur SQLite en mémoire, sans Docker. Le test
-d'intégration PostgreSQL (`tests/test_migrations.py`) est ignoré si la base
-de `DATABASE_URL` ne répond pas.
+### Tester le parcours dans /docs
+
+1. `POST /api/auth/register` : créer un compte étudiant.
+2. **Authorize** : email dans `username`, mot de passe dans `password`.
+3. `GET /api/predictions/schema` : les six champs et leurs bornes.
+4. `POST /api/predictions` avec l'exemple proposé : score 60,93, niveau
+   « eleve », six contributions SHAP triées. Changer une valeur hors bornes
+   (par exemple `"focus_score": 150`) : 422 avec un message pour ce champ.
+5. `GET /api/predictions/me`, puis `GET /api/predictions/{id}` et
+   `DELETE /api/predictions/{id}`.
+6. `GET /api/dashboard/indicators`, `/shap-global` et `/me` : les deux premiers
+   décrivent le jeu Kaggle, le troisième vos seules prédictions.
+7. `GET /api/admin/predictions` : 403 pour un étudiant ; avec un compte créé par
+   `python -m app.scripts.creer_admin`, toutes les prédictions.
+8. Pour nettoyer : `DELETE /api/users/me` supprime le compte et ses prédictions.
+
+Les tests de l'API tournent sur SQLite en mémoire, sans Docker, avec le vrai
+modèle de `models/` (ignorés si `models/` ou `data/processed/` n'ont pas été
+générés). Le test d'intégration PostgreSQL (`tests/test_migrations.py`) est
+ignoré si la base de `DATABASE_URL` ne répond pas. Lancer depuis `backend/` :
+`python -m pytest`.
 
 ## Notebook
 
@@ -383,9 +426,10 @@ et les prédictions restent présentées comme des estimations.
 
 ## Ce qui n'est pas encore développé
 
-- Écrans administrateur ou étudiant (les comptes et l'authentification sont prêts côté API).
-- Recommandations (l'explicabilité SHAP est faite côté modèle, sans route ni affichage).
-- Routes de l'API pour les indicateurs, la prédiction et l'historique ; formulaire.
+- Écrans administrateur ou étudiant, dont le formulaire de prédiction et le
+  tableau de bord (toutes les routes nécessaires sont prêtes côté API, voir
+  [docs/API.md](docs/API.md)).
+- Recommandations à partir des contributions SHAP.
 - Dialogue avec un modèle de langage.
 
-La prochaine phase est l'API métier (routes de prédiction et d'explication).
+La prochaine phase est le frontend, branché sur ces routes.
