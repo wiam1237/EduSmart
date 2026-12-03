@@ -1,1 +1,4 @@
-"""Accès PostgreSQL. Les tables métier seront ajoutées avec leurs migrations."""
+"""Accès à la base : base déclarative, session et contrôle de PostgreSQL.
+
+Les tables sont décrites dans app/models/ et créées par les migrations Alembic.
+"""
