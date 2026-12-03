@@ -72,7 +72,6 @@ from src.machine_learning.model_store import (
     ModeleIncompatible,
     _borner,
     _dossier_modeles,
-    _empreinte,
     _lire_json,
     _modele_en_cache,
     charger_metadonnees,
@@ -141,6 +140,8 @@ def _avec_unite(valeur: float, unite: str) -> str:
 
 @dataclass
 class ResultatExplicabilite:
+    """Contenu des deux fichiers JSON et objets utiles au notebook (explainer, données, valeurs SHAP)."""
+
     reference: dict[str, Any]
     importance: dict[str, Any]
     explainer: Any  # shap.LinearExplainer
@@ -322,6 +323,7 @@ def construire(
 
 
 def sauvegarder(resultat: ResultatExplicabilite, dossier_modeles: Path | None = None) -> dict[str, Path]:
+    """Écrit shap_reference.json et shap_importance_globale.json dans models/ ; renvoie leurs chemins."""
     dossier = _dossier_modeles(dossier_modeles)
     chemins = {"reference": dossier / NOM_REFERENCE, "importance": dossier / NOM_IMPORTANCE}
     for cle, contenu in (("reference", resultat.reference), ("importance", resultat.importance)):
