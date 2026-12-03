@@ -50,12 +50,12 @@ from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
 
 from src.data_processing.contract import processed_directory
-from src.data_processing.pipeline import CIBLE, COLONNES_RETIREES
+# RANDOM_STATE vient du pipeline : la séparation, les plis et les modèles partagent la même graine.
+from src.data_processing.pipeline import CIBLE, COLONNES_RETIREES, RANDOM_STATE
 from src.evaluation.metrics import agreger_metriques, calculer_metriques
 from src.machine_learning.registry import CANDIDATE_MODELS, EVALUATION_METRICS
 from src.paths import project_root
 
-RANDOM_STATE = 42
 N_PLIS = 5
 NOM_COMPARAISON = "comparaison_modeles.json"
 FICHIERS_PREPARES = ("X_train.csv", "y_train.csv", "X_validation.csv", "y_validation.csv")
@@ -65,7 +65,7 @@ def construire_modeles(random_state: int = RANDOM_STATE) -> dict[str, RegressorM
     """Les quatre modèles candidats, non ajustés, avec des hyperparamètres de départ.
 
     Ces valeurs sont des réglages de base raisonnables, pas le résultat d'une
-    optimisation (prévue à une étape ultérieure) :
+    optimisation (faite ensuite par ``tuning.py``) :
 
     - ``linear_regression`` : moindres carrés ordinaires, sans paramètre à régler ;
     - ``decision_tree_regressor`` : profondeur libre, au moins 5 lignes par feuille
@@ -96,6 +96,8 @@ def construire_modeles(random_state: int = RANDOM_STATE) -> dict[str, RegressorM
 
 @dataclass(frozen=True)
 class DonneesPreparees:
+    """Jeux d'entraînement et de validation lus dans data/processed (déjà transformés)."""
+
     X_entrainement: pd.DataFrame
     y_entrainement: pd.Series
     X_validation: pd.DataFrame
