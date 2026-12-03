@@ -1,4 +1,8 @@
-"""Analyses prévues. Aucun calcul n'est exécuté tant que les fichiers sources sont absents."""
+"""Analyses exploratoires et indicateurs du tableau de bord (``indicators``).
+
+``PLANNED_ANALYSES`` liste les analyses du notebook 01 ; ``DASHBOARD_INDICATORS`` les
+indicateurs calculés par ``indicators.py``. Aucun calcul n'est fait sans les fichiers sources.
+"""
 
 PLANNED_ANALYSES = (
     "distribution_scores_productivite",
