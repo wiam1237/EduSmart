@@ -4,7 +4,8 @@ Ce document relie chaque exigence au module qui la prend en charge.
 L'initialisation a préparé les emplacements et les contrats. Les semaines 1
 et 2 ont réalisé la préparation des données, l'analyse exploratoire, les
 indicateurs et la modélisation (comparaison, sélection, optimisation, modèle
-final). L'explicabilité SHAP, l'API métier, les recommandations, l'assistant
+final) ainsi que l'explicabilité SHAP côté modèle (importance globale et
+explication individuelle). L'API métier, les recommandations, l'assistant
 et les écrans restent à faire.
 
 Statuts utilisés :
