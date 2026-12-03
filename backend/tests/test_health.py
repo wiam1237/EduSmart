@@ -14,6 +14,7 @@ def test_health_returns_application_status() -> None:
     assert body["status"] == "ok"
     assert body["service"] == "pfa-student-productivity-api"
     assert body["database"] in {"up", "down"}
+    assert body["modele"] in {"up", "down"}
 
 
 def test_unknown_route_stays_a_client_error() -> None:

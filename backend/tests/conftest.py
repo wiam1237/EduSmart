@@ -20,6 +20,23 @@ for path in (str(ROOT), str(BACKEND)):
 
 MOT_DE_PASSE = "motdepasse-solide-1"
 
+# Les tests de prédiction utilisent le vrai modèle : ignorés si models/ n'a pas été généré.
+MODELE_PRESENT = all(
+    (ROOT / "models" / nom).is_file()
+    for nom in ("modele_final.joblib", "modele_final.json", "shap_reference.json", "shap_importance_globale.json")
+)
+necessite_modele = pytest.mark.skipif(
+    not MODELE_PRESENT,
+    reason="models/ vide : python -m src.machine_learning.model_store puis python -m src.explainability.shap_explainer",
+)
+DONNEES_PREPAREES = all(
+    (ROOT / "data" / "processed" / nom).is_file() for nom in ("X_train.csv", "y_train.csv", "rapport_preparation.json")
+)
+necessite_donnees = pytest.mark.skipif(
+    not DONNEES_PREPAREES or not (ROOT / "models" / "preprocesseur.joblib").is_file(),
+    reason="data/processed vide : python -m src.data_processing.pipeline",
+)
+
 
 @pytest.fixture
 def session_factory():
