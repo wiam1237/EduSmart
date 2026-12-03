@@ -372,6 +372,8 @@ def comparer_avant_apres(
 
 @dataclass
 class ResultatSelection:
+    """Rapport écrit dans selection_variables.json et comparaisons avant / après."""
+
     rapport: dict[str, Any]
     avant: ResultatComparaison
     apres: ResultatComparaison

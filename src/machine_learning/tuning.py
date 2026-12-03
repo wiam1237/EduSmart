@@ -317,6 +317,8 @@ def charger_variables_retenues(dossier_modeles: Path | None = None) -> list[str]
 
 @dataclass
 class ResultatOptimisation:
+    """Rapport écrit dans optimisation_hyperparametres.json, meilleurs modèles et prédictions de validation."""
+
     rapport: dict[str, Any]
     meilleurs: dict[str, BaseEstimator]
     predictions_validation: dict[str, np.ndarray]
