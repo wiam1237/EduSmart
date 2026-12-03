@@ -1,4 +1,4 @@
-"""Administration des comptes (réservée aux administrateurs).
+"""Administration (réservée aux administrateurs) : comptes et prédictions de tous les utilisateurs.
 
 Le dernier administrateur actif ne peut être ni supprimé, ni désactivé, ni rétrogradé (409).
 """
@@ -11,10 +11,14 @@ from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import Administrateur, SessionDep
 from app.core.roles import UserRole
+from app.api.routes.predictions import resume
+from app.schemas.prediction import PagePredictionsAdmin, PredictionAdminResume
 from app.schemas.utilisateur import AdminModificationUtilisateur, PageUtilisateurs, UtilisateurSortie
 from app.services import comptes
+from app.services import prediction as service_prediction
 
 router = APIRouter(prefix="/admin/users", tags=["administration"])
+router_predictions = APIRouter(prefix="/admin/predictions", tags=["administration"])
 
 
 @router.get("", response_model=PageUtilisateurs, summary="Lister les comptes")
@@ -61,3 +65,30 @@ def modifier(
 def supprimer(utilisateur_id: int, _admin: Administrateur, db: SessionDep) -> Response:
     comptes.supprimer_utilisateur(db, comptes.obtenir_utilisateur(db, utilisateur_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router_predictions.get("", response_model=PagePredictionsAdmin, summary="Lister les prédictions de tous les comptes")
+def lister_predictions(
+    _admin: Administrateur,
+    db: SessionDep,
+    page: Annotated[int, Query(ge=1, description="Numéro de page, à partir de 1.")] = 1,
+    taille: Annotated[
+        int, Query(ge=1, le=service_prediction.TAILLE_PAGE_MAX, description="Prédictions par page.")
+    ] = 20,
+    utilisateur_id: Annotated[int | None, Query(description="Filtrer par compte (404 si le compte n'existe pas).")] = None,
+) -> PagePredictionsAdmin:
+    if utilisateur_id is not None:
+        comptes.obtenir_utilisateur(db, utilisateur_id)
+    elements, total, pages = service_prediction.lister_predictions(db, page, taille, utilisateur_id)
+    return PagePredictionsAdmin(
+        elements=[
+            PredictionAdminResume(
+                **resume(p).model_dump(), utilisateur_id=p.utilisateur_id, utilisateur_email=p.utilisateur.email
+            )
+            for p in elements
+        ],
+        total=total,
+        page=page,
+        taille=taille,
+        pages=pages,
+    )
