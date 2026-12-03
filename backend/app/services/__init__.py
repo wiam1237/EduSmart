@@ -1,7 +1,9 @@
 """Services métier.
 
+Réalisés :
+- comptes : création, authentification, profil et administration des comptes
+
 Emplacements prévus :
-- auth : comptes administrateur et étudiant
 - data : import et mises à jour gérés par l'administrateur
 - analytics : indicateurs réels du tableau de bord
 - predictions : inférence du modèle retenu et historique
