@@ -24,10 +24,12 @@ PIPELINE_STEPS = (
 
 
 def raw_directory() -> Path:
+    """Dossier des CSV Kaggle déposés à la main (lecture seule)."""
     return project_root() / "data" / "raw"
 
 
 def processed_directory() -> Path:
+    """Dossier des jeux préparés écrits par le pipeline."""
     return project_root() / "data" / "processed"
 
 
