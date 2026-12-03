@@ -208,13 +208,92 @@ Pour supprimer aussi ce volume : `docker compose down -v`.
 
 ## Si un port est déjà pris
 
-PostgreSQL est publié sur le port 5433 et l'API sur le port 8001, car 5432
-et 8000 sont souvent déjà utilisés. À l'intérieur de Docker, PostgreSQL
-écoute toujours sur 5432 et l'API sur 8000.
+PostgreSQL est publié sur le port 5436 et l'API sur le port 8001, car 5432
+à 5435 et 8000 sont souvent déjà utilisés par d'autres projets. À l'intérieur
+de Docker, PostgreSQL écoute toujours sur 5432 et l'API sur 8000.
 
-Si 5433 ou 8001 sont eux aussi occupés, changer `POSTGRES_PORT` ou
+Avant de lancer une migration, vérifier que `DATABASE_URL` vise bien le
+PostgreSQL d'EduSmart (conteneur `pfa-postgres`) et pas celui d'un autre projet.
+
+Si 5436 ou 8001 sont eux aussi occupés, changer `POSTGRES_PORT` ou
 `BACKEND_PORT` dans `.env`, et le port de `DATABASE_URL` pour un lancement
 hors Docker. Le proxy Vite local doit alors viser le même port que l'API.
+
+## Backend
+
+L'API (FastAPI) gère les comptes, l'authentification JWT et les deux rôles
+(`administrateur`, `etudiant`). Les tables sont créées par les migrations
+Alembic de `backend/alembic/`. Toutes les commandes se lancent dans
+l'environnement virtuel activé.
+
+1. Démarrer PostgreSQL (à la racine) :
+
+   ```bash
+   docker compose up postgres -d
+   ```
+
+2. Créer ou mettre à jour les tables (depuis `backend/`) :
+
+   ```bash
+   cd backend
+   python -m alembic upgrade head
+   ```
+
+   L'URL de la base vient de `DATABASE_URL` (fichier `.env`) ; elle n'est pas
+   écrite dans `alembic.ini`.
+
+3. Créer le premier administrateur (depuis `backend/`) :
+
+   ```bash
+   python -m app.scripts.creer_admin
+   ```
+
+   L'email, le nom et le mot de passe sont demandés dans le terminal (le mot de
+   passe sans écho, deux fois). Ils peuvent aussi venir des variables
+   `EDUSMART_ADMIN_EMAIL`, `EDUSMART_ADMIN_NOM` et `EDUSMART_ADMIN_MOT_DE_PASSE`.
+   Ne jamais écrire ce mot de passe dans un fichier du dépôt. Pour faire d'un
+   compte étudiant existant un administrateur : ajouter `--promouvoir`.
+
+4. Lancer l'API (depuis `backend/`) :
+
+   ```bash
+   python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
+   ```
+
+5. Ouvrir http://127.0.0.1:8001/docs. S'inscrire avec `POST /api/auth/register`,
+   puis cliquer sur **Authorize** et saisir l'email (champ `username`) et le mot
+   de passe : les routes protégées reçoivent alors le jeton.
+
+**Clé JWT.** `JWT_SECRET_KEY`, `JWT_ALGORITHM` et `JWT_EXPIRE_MINUTES` se règlent
+dans `.env` (voir `.env.example`). La clé d'exemple n'est acceptée qu'avec
+`ENVIRONMENT=development` : dans tout autre environnement, l'API refuse de
+démarrer. Générer une clé :
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+### Routes disponibles
+
+| Méthode et route | Rôle requis | Rôle |
+| --- | --- | --- |
+| `GET /api/health` | aucun | État de l'API et de PostgreSQL |
+| `POST /api/auth/register` | aucun | Créer un compte étudiant |
+| `POST /api/auth/login` | aucun | Obtenir un jeton (formulaire OAuth2 : `username` = email) |
+| `GET /api/auth/me` | connecté | Compte connecté |
+| `GET /api/users/me` | connecté | Consulter son profil |
+| `PATCH /api/users/me` | connecté | Modifier son nom complet |
+| `POST /api/users/me/password` | connecté | Changer son mot de passe (ancien obligatoire) |
+| `DELETE /api/users/me` | connecté | Supprimer son compte et ses prédictions |
+| `GET /api/admin/users` | administrateur | Lister les comptes (pagination, filtre par rôle) |
+| `GET /api/admin/users/{id}` | administrateur | Consulter un compte |
+| `PATCH /api/admin/users/{id}` | administrateur | Activer / désactiver, changer le rôle |
+| `DELETE /api/admin/users/{id}` | administrateur | Supprimer un compte et ses prédictions |
+
+« Connecté » : étudiant ou administrateur avec un compte actif. Sans jeton
+valide : 401 ; compte désactivé ou rôle insuffisant : 403. Le dernier
+administrateur actif ne peut être ni supprimé, ni désactivé, ni rétrogradé (409).
+
+Les tests de l'API tournent sur SQLite en mémoire, sans Docker. Le test
+d'intégration PostgreSQL (`tests/test_migrations.py`) est ignoré si la base
+de `DATABASE_URL` ne répond pas.
 
 ## Notebook
 
@@ -304,9 +383,9 @@ et les prédictions restent présentées comme des estimations.
 
 ## Ce qui n'est pas encore développé
 
-- Comptes, authentification et écrans administrateur ou étudiant.
+- Écrans administrateur ou étudiant (les comptes et l'authentification sont prêts côté API).
 - Recommandations (l'explicabilité SHAP est faite côté modèle, sans route ni affichage).
-- Routes de l'API pour les indicateurs et la prédiction, formulaire et historique.
+- Routes de l'API pour les indicateurs, la prédiction et l'historique ; formulaire.
 - Dialogue avec un modèle de langage.
 
 La prochaine phase est l'API métier (routes de prédiction et d'explication).
