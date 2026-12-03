@@ -5,6 +5,13 @@ pydantic-settings==2.16.3
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4
+alembic==1.20.1
+
+# Authentification : hachage argon2, jetons JWT, emails, formulaire OAuth2 de connexion.
+pwdlib[argon2]==0.4.2
+PyJWT==2.15.1
+email-validator==2.4.0
+python-multipart==0.0.34
 
 # Tests (installés avec l'API pour que les deux postes lancent pytest sans fichier supplémentaire).
 httpx2==2.16.2
