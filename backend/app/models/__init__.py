@@ -1,6 +1,13 @@
-"""Modèles SQLAlchemy.
+"""Modèles SQLAlchemy (tables créées par les migrations Alembic de backend/alembic/).
 
-Les tables ne sont pas créées à cette étape.
-Prochains modèles : compte utilisateur (administrateur ou étudiant)
-et historique des prédictions individuelles, distinct du jeu Kaggle.
+- ``Utilisateur`` : compte administrateur ou étudiant (table ``utilisateurs``) ;
+- ``Prediction`` : historique des prédictions individuelles (table ``predictions``),
+  distinct du jeu Kaggle.
+
+Importer ce paquet enregistre toutes les tables dans ``Base.metadata``.
 """
+
+from app.models.prediction import VARIABLES_SAISIES, Prediction
+from app.models.utilisateur import Utilisateur
+
+__all__ = ["VARIABLES_SAISIES", "Prediction", "Utilisateur"]
