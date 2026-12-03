@@ -7,6 +7,14 @@ psycopg[binary]==3.3.9
 python-dotenv==1.2.4
 alembic==1.20.1
 
+# Prédiction : mêmes versions que requirements.txt à la racine (le modèle sauvegardé refuse
+# une autre version de scikit-learn). joblib : version qui a écrit models/modele_final.joblib.
+# shap n'est pas nécessaire : l'API applique la formule de models/shap_reference.json.
+scikit-learn==1.9.1
+pandas==3.1.1
+numpy==2.5.5
+joblib==1.6.0
+
 # Authentification : hachage argon2, jetons JWT, emails, formulaire OAuth2 de connexion.
 pwdlib[argon2]==0.4.2
 PyJWT==2.15.1
