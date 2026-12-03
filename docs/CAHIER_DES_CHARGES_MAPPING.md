@@ -5,8 +5,10 @@ L'initialisation a préparé les emplacements et les contrats. Les semaines 1
 et 2 ont réalisé la préparation des données, l'analyse exploratoire, les
 indicateurs et la modélisation (comparaison, sélection, optimisation, modèle
 final) ainsi que l'explicabilité SHAP côté modèle (importance globale et
-explication individuelle). L'API métier, les recommandations, l'assistant
-et les écrans restent à faire.
+explication individuelle). La semaine 3 a réalisé les tables (migrations
+Alembic), les comptes, l'authentification JWT, les deux rôles et
+l'administration des comptes. Les routes de prédiction, d'historique et
+d'indicateurs, les recommandations, l'assistant et les écrans restent à faire.
 
 Statuts utilisés :
 
@@ -17,7 +19,7 @@ Statuts utilisés :
 Les prédictions sont des estimations. Le jeu Kaggle
 (`train.csv`, `test.csv`, `sample_submission.csv`) sert à l'entraînement
 et à l'évaluation. Les saisies des utilisateurs et leur historique
-seront stockés à part, dans PostgreSQL. Le jeu Kaggle n'est pas présenté
+sont stockés à part, dans la table PostgreSQL `predictions`. Le jeu Kaggle n'est pas présenté
 comme un suivi longitudinal.
 
 ## Plateforme
@@ -32,8 +34,9 @@ comme un suivi longitudinal.
 | Recommandations personnalisées | Recommandations | `src/recommendations/` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant | Préparé |
 | Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, futures pages React | Chaque indicateur affiché a une source calculée | Prêt pour le calcul des indicateurs ; pages React préparées |
 | Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/` | Aucune statistique n'est produite si elle n'est pas stockée | Préparé |
-| Administration des utilisateurs, des données et du suivi | Administration | rôle `administrateur`, futurs routeurs admin | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas | Préparé |
-| Deux rôles seulement | Authentification | `backend/app/core/roles.py` | L'énumération contient uniquement `administrateur` et `etudiant` | Prêt |
+| Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`) | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt pour les comptes (`/api/admin/users`, `backend/tests/test_admin.py`) ; données et suivi préparés |
+| Deux rôles seulement | Authentification | `backend/app/core/roles.py`, colonne `role` de `utilisateurs` | L'énumération contient uniquement `administrateur` et `etudiant` ; un autre rôle est refusé (422) | Prêt |
+| Comptes et authentification | Authentification | `backend/app/api/routes/auth.py`, `backend/app/core/security.py`, `backend/app/services/comptes.py` | Inscription étudiant, connexion JWT, mot de passe haché argon2, jamais renvoyé (`backend/tests/test_auth.py`, `test_profil.py`) | Prêt |
 
 ## Module Data
 
@@ -126,10 +129,10 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 
 | Exigence | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- |
-| Conserver les prédictions successives | futur modèle SQLAlchemy d'historique | Chaque prédiction reste consultable après redémarrage | Préparé |
-| Historique par étudiant | futur routeur étudiant | Un étudiant ne voit que ses prédictions | Préparé |
+| Conserver les prédictions successives | `backend/app/models/prediction.py`, table `predictions` (migration `0001`) | Chaque prédiction reste consultable après redémarrage | Préparé (table prête, supprimée en cascade avec le compte ; route en semaine 4) |
+| Historique par étudiant | futur routeur de prédictions | Un étudiant ne voit que ses prédictions | Préparé |
 | Indicateurs globaux pour l'administrateur | futur routeur admin | Les totaux portent sur les données autorisées à ce rôle | Préparé |
-| Gestion des comptes | futur module auth, `UserRole` | Création, consultation et désactivation sans rôle supplémentaire | Préparé |
+| Gestion des comptes | `backend/app/api/routes/admin.py`, `backend/app/api/routes/utilisateurs.py`, `app.scripts.creer_admin` | Création, consultation, désactivation, changement de rôle et suppression sans rôle supplémentaire ; le dernier administrateur actif est protégé | Prêt |
 | Gestion et mise à jour des données | rôle administrateur | Le remplacement du jeu est tracé et réservé à l'administrateur | Préparé |
 
 ## Socle technique de cette étape
@@ -138,10 +141,12 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 | --- | --- | --- | --- |
 | API FastAPI | `backend/app/main.py` | `GET /api/health` répond | Prêt |
 | Validation Pydantic | `backend/app/schemas/` | Le schéma de santé décrit la réponse | Prêt |
-| PostgreSQL et SQLAlchemy | `backend/app/database/`, service Compose | Le champ `database` vaut `up` lorsque PostgreSQL est démarré, `down` sinon | Prêt |
-| Configuration et secrets | `backend/app/core/config.py`, `.env.example`, `.gitignore` | `.env` n'est pas versionné | Prêt |
+| PostgreSQL et SQLAlchemy | `backend/app/database/`, `backend/app/models/`, service Compose | Le champ `database` vaut `up` lorsque PostgreSQL est démarré, `down` sinon | Prêt |
+| Migrations | `backend/alembic/`, `backend/alembic.ini` | La migration redonne exactement les modèles (`alembic check`) et s'annule ; base PostgreSQL à jour (`backend/tests/test_migrations.py`) | Prêt |
+| Authentification et rôles | `backend/app/core/security.py`, `backend/app/api/deps.py` | Jeton expiré, falsifié ou d'un compte supprimé : 401 ; compte désactivé : 403 ; étudiant sur une route admin : 403 | Prêt |
+| Configuration et secrets | `backend/app/core/config.py`, `.env.example`, `.gitignore` | `.env` n'est pas versionné ; hors développement, l'API refuse de démarrer avec la clé JWT d'exemple | Prêt |
 | Journalisation | `backend/app/core/logging.py` | Les erreurs inattendues sont journalisées sans renvoyer la pile au client | Prêt |
-| Exceptions | `backend/app/core/exceptions.py` | Une route inconnue reste une erreur 404 | Prêt |
+| Exceptions | `backend/app/core/exceptions.py` | Une route inconnue reste une erreur 404 ; une erreur 422 ne renvoie jamais la valeur reçue (mot de passe) | Prêt |
 | React, Vite, JavaScript | `frontend/` | La page d'accueil affiche l'état réel de l'API | Prêt |
 | Docker Compose multi-architecture | `docker-compose.yml`, Dockerfiles | PostgreSQL, backend et frontend sont définis sans plateforme forcée | Prêt |
 | Tests | `backend/tests/` | `python -m pytest` depuis `backend/` | Prêt |
@@ -154,3 +159,4 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 - Ne pas calculer un indicateur de tableau de bord à partir de valeurs inventées.
 - Ne pas faire répondre l'assistant lorsqu'aucun résultat stocké ne permet de répondre.
 - Ne pas ajouter de rôle technicien.
+- Ne jamais renvoyer ni journaliser un mot de passe ou son hash.
