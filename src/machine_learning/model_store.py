@@ -71,8 +71,6 @@ from src.data_processing.pipeline import (
     preparer,
 )
 from src.evaluation.metrics import calculer_metriques
-from src.machine_learning.selection import NOM_SELECTION
-from src.machine_learning.tuning import NOM_OPTIMISATION
 from src.paths import project_root
 
 # --- Paramètres -----------------------------------------------------------------
@@ -122,6 +120,9 @@ def _lire_json(chemin: Path, commande: str) -> dict[str, Any]:
 
 def lire_variables_retenues(dossier_modeles: Path | None = None) -> list[str]:
     """Variables d'origine retenues par la sélection, dans l'ordre du fichier de l'étape 2."""
+    # Import local : selection importe xgboost (via training), inutile à l'API.
+    from src.machine_learning.selection import NOM_SELECTION
+
     selection = _lire_json(
         _dossier_modeles(dossier_modeles) / NOM_SELECTION, "python -m src.machine_learning.selection"
     )
@@ -136,6 +137,9 @@ def lire_variables_retenues(dossier_modeles: Path | None = None) -> list[str]:
 
 def lire_choix_etape_3(dossier_modeles: Path | None = None) -> dict[str, Any]:
     """Rapport de l'étape 3, après contrôle qu'il désigne bien le modèle construit ici."""
+    # Import local : tuning importe xgboost, inutile à l'API.
+    from src.machine_learning.tuning import NOM_OPTIMISATION
+
     rapport = _lire_json(
         _dossier_modeles(dossier_modeles) / NOM_OPTIMISATION, "python -m src.machine_learning.tuning"
     )
