@@ -5,9 +5,10 @@ productivité des étudiants, avec un assistant conversationnel branché
 sur les résultats réels.
 
 Cette version fournit l'arborescence, l'API, la page d'accueil, PostgreSQL
-et Docker, ainsi que la préparation des données, l'analyse exploratoire et
-le modèle de prédiction (voir « Données et modèle »). Le jeu de données
-n'est pas versionné et aucun tableau de bord métier n'est encore affiché.
+et Docker, ainsi que la préparation des données, l'analyse exploratoire,
+le modèle de prédiction et son explicabilité SHAP (voir « Données et
+modèle »). Le jeu de données n'est pas versionné et aucun tableau de bord
+métier n'est encore affiché.
 
 Le dépôt se clone tel quel. Le dossier local peut s'appeler autrement
 que le nom du dépôt : tous les chemins partent de la racine du projet.
@@ -234,9 +235,19 @@ Windows
 jupyter lab
 ```
 
-Ouvrir `notebooks/01_analyse_exploratoire.ipynb` depuis la racine du dépôt
-ou depuis `notebooks/`. Le notebook signale les fichiers absents et ne
-fabrique pas de résultat à leur place.
+Ouvrir les notebooks depuis la racine du dépôt ou depuis `notebooks/` :
+`01_analyse_exploratoire.ipynb` (analyse), `02_modelisation.ipynb` (comparaison,
+sélection, optimisation, modèle final) et `03_explicabilite.ipynb` (SHAP).
+Chaque notebook relance les étapes qu'il commente et réécrit leurs fichiers
+(01 : `data/processed/` ; 02 : `models/` jusqu'au modèle final ; 03 : fichiers
+SHAP). Les exécuter dans l'ordre 01, 02, 03 : le notebook 02 réécrit le
+modèle, et la référence SHAP n'est acceptée que pour le modèle sauvegardé.
+Chaque notebook signale les fichiers absents et ne fabrique pas de résultat
+à leur place.
+
+Choisir le noyau de `.venv`. Si le noyau « Python 3 (ipykernel) » ne trouve pas
+`shap` ou `xgboost`, c'est qu'il a démarré le Python global : lancer Jupyter
+depuis l'environnement virtuel activé.
 
 ## Données et modèle
 
@@ -265,10 +276,13 @@ python -m src.machine_learning.training       # comparaison des 4 modèles -> mo
 python -m src.machine_learning.selection      # sélection des variables -> models/selection_variables.json
 python -m src.machine_learning.tuning         # hyperparamètres -> models/optimisation_hyperparametres.json
 python -m src.machine_learning.model_store    # modèle final -> models/modele_final.joblib et .json
+python -m src.explainability.shap_explainer   # SHAP -> models/shap_reference.json et shap_importance_globale.json
 ```
 
 Les commandes sont les mêmes sous Windows. Les résultats sont commentés dans
-`notebooks/01_analyse_exploratoire.ipynb` et `notebooks/02_modelisation.ipynb`.
+`notebooks/01_analyse_exploratoire.ipynb`, `notebooks/02_modelisation.ipynb` et
+`notebooks/03_explicabilite.ipynb` (à exécuter dans cet ordre, après les commandes).
+Un résumé des semaines 1 et 2 est dans [docs/SYNTHESE_S1_S2.md](docs/SYNTHESE_S1_S2.md).
 
 ### Résultat principal
 
@@ -278,6 +292,11 @@ Le modèle retenu est une **régression linéaire** sur six variables :
 en validation croisée devant XGBoost, la forêt aléatoire et l'arbre de
 décision ; sur le jeu de validation, RMSE ≈ 0,003 point et R² ≈ 1.
 
+Selon SHAP (moyenne des |contributions| sur la validation), les heures d'étude
+pèsent le plus (34 %), devant la concentration (19 %), le sommeil (16 %), le
+téléphone (15 %), le stress (9 %) et la présence (8 %). Ces contributions
+décrivent le modèle, pas un effet causal.
+
 Ce score presque parfait vient du jeu **synthétique** : la cible y est une
 formule linéaire exacte de ces six variables, l'erreur restante n'étant que
 l'arrondi au centième. Il ne faut pas l'attendre sur des données réelles,
@@ -286,8 +305,8 @@ et les prédictions restent présentées comme des estimations.
 ## Ce qui n'est pas encore développé
 
 - Comptes, authentification et écrans administrateur ou étudiant.
-- Explicabilité SHAP et recommandations.
+- Recommandations (l'explicabilité SHAP est faite côté modèle, sans route ni affichage).
 - Routes de l'API pour les indicateurs et la prédiction, formulaire et historique.
 - Dialogue avec un modèle de langage.
 
-La prochaine phase est l'explicabilité SHAP du modèle final.
+La prochaine phase est l'API métier (routes de prédiction et d'explication).
