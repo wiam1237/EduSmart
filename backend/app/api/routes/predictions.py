@@ -5,7 +5,8 @@
 - ``GET /predictions/me`` : historique personnel paginé, la plus récente d'abord ;
 - ``GET /predictions/{id}`` et ``DELETE /predictions/{id}`` : une prédiction de l'utilisateur
   connecté (404 si elle appartient à un autre compte, y compris pour un administrateur, qui
-  passe par ``/admin/predictions``).
+  passe par ``/admin/predictions``) ;
+- ``GET /predictions/{id}/recommendations`` : ses recommandations (propriétaire uniquement).
 
 Une saisie refusée donne 422 avec un message par champ (``loc = ["body", "<champ>"]``).
 Si le modèle n'est pas chargé, ces routes répondent 503 avec le message du démarrage.
@@ -23,6 +24,7 @@ from app.schemas.prediction import (
     PagePredictions,
     PredictionResume,
     PredictionSortie,
+    Recommandations,
     SaisiePrediction,
     SchemaFormulaire,
 )
@@ -48,16 +50,27 @@ def sortie(prediction: Prediction) -> PredictionSortie:
         **resume(prediction).model_dump(),
         score_brut=prediction.score_brut,
         explication=prediction.explication,
+        recommandations=prediction.recommandations,
         avertissement=service.AVERTISSEMENT_ESTIMATION,
     )
 
 
-def _erreurs_par_champ(erreurs: dict[str, str]) -> list[dict[str, object]]:
+def _erreurs_par_champ(erreurs: dict[str, str], prefixe: tuple[str, ...] = ()) -> list[dict[str, object]]:
     """Même forme que les autres 422 de l'API : un élément par champ, sans la valeur reçue."""
     return [
-        {"loc": ["body"] if champ == "saisie" else ["body", champ], "msg": message, "type": "saisie_invalide"}
+        {
+            "loc": ["body", *prefixe] if champ == "saisie" else ["body", *prefixe, champ],
+            "msg": message,
+            "type": "saisie_invalide",
+        }
         for champ, message in erreurs.items()
     ]
+
+
+def saisie_refusee(exc: service.SaisieRefusee) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_erreurs_par_champ(exc.erreurs, exc.prefixe)
+    )
 
 
 @router.post(
@@ -70,7 +83,7 @@ def creer(saisie: SaisiePrediction, utilisateur: UtilisateurActif, db: SessionDe
     try:
         prediction = service.predire(db, utilisateur, saisie.valeurs_recues())
     except service.SaisieRefusee as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_erreurs_par_champ(exc.erreurs)) from None
+        raise saisie_refusee(exc) from None
     return sortie(prediction)
 
 
@@ -98,3 +111,12 @@ def consulter(prediction_id: int, utilisateur: UtilisateurActif, db: SessionDep)
 def supprimer(prediction_id: int, utilisateur: UtilisateurActif, db: SessionDep) -> Response:
     service.supprimer_prediction(db, service.obtenir_prediction_de(db, utilisateur, prediction_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{prediction_id}/recommendations",
+    response_model=Recommandations,
+    summary="Recommandations d'une de mes prédictions",
+)
+def recommandations(prediction_id: int, utilisateur: UtilisateurActif, db: SessionDep) -> Recommandations:
+    return Recommandations(**service.recommandations_de(service.obtenir_prediction_de(db, utilisateur, prediction_id)))
