@@ -10,7 +10,9 @@ Alembic), les comptes, l'authentification JWT, les deux rôles et
 l'administration des comptes. La semaine 4 a réalisé l'API métier : chargement
 du modèle au démarrage, prédiction expliquée et enregistrée, historique,
 tableau de bord (indicateurs Kaggle, SHAP global, statistiques personnelles) ;
-routes décrites dans `docs/API.md`. Les recommandations, l'assistant et les
+routes décrites dans `docs/API.md`. La semaine 5 a réalisé les recommandations
+personnalisées (moteur de règles, enregistrement avec la prédiction, simulation
+« et si… ») et la note de passation (`docs/PASSATION.md`). L'assistant et les
 écrans restent à faire.
 
 Statuts utilisés :
@@ -34,7 +36,7 @@ comme un suivi longitudinal.
 | Prédire un score de productivité | Machine Learning | `src/machine_learning/model_store.py`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Prêt côté API (`POST /api/predictions`, `backend/app/services/prediction.py`, `backend/tests/test_predictions.py`) ; formulaire React préparé |
 | Identifier les facteurs d'influence | Data Science, explicabilité | `src/exploratory_analysis/indicators.py`, `src/explainability/shap_explainer.py` | Les facteurs affichés proviennent du calcul, pas d'une liste figée | Prêt pour les facteurs associés (corrélations) et l'importance SHAP du modèle |
 | Expliquer avec SHAP | Explicabilité | `src/explainability/shap_explainer.py`, `notebooks/03_explicabilite.ipynb`, `models/` | Importance globale et contribution d'une prédiction individuelle | Prêt côté API (`GET /api/dashboard/shap-global` ; explication renvoyée et enregistrée par `POST /api/predictions`) ; affichage préparé |
-| Recommandations personnalisées | Recommandations | `src/recommendations/` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant | Préparé |
+| Recommandations personnalisées | Recommandations | `src/recommendations/engine.py`, `backend/app/services/prediction.py`, `POST /api/predictions`, `GET /api/predictions/{id}/recommendations`, `POST /api/recommendations/simulation` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant (`regle`, `variable`, contribution SHAP, gain = coefficient × écart) ; cibles dans des plages saines (`backend/tests/test_recommendations_engine.py`, `test_recommandations_api.py`, `test_parcours_complet.py`) | Prêt côté API ; affichage à faire |
 | Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, `backend/app/services/indicateurs.py`, `backend/app/api/routes/dashboard.py`, futures pages React | Chaque indicateur affiché a une source calculée ; indicateurs Kaggle et statistiques personnelles dans des réponses séparées, chacune avec sa `source` (`backend/tests/test_dashboard.py`) | Prêt côté API (`/api/dashboard/indicators`, `/shap-global`, `/me`) ; pages React préparées |
 | Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/` | Aucune statistique n'est produite si elle n'est pas stockée | Préparé |
 | Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`) | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt pour les comptes (`/api/admin/users`, `backend/tests/test_admin.py`) ; données et suivi préparés |
@@ -117,8 +119,8 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 | Variables les plus influentes globalement | `src/explainability/`, `GET /api/dashboard/shap-global` | Le graphique SHAP correspond au modèle sauvegardé | Prêt côté API (même empreinte de modèle vérifiée au démarrage) ; graphique à faire |
 | Facteurs d'une prédiction individuelle | `src/explainability/`, `POST /api/predictions` | Les contributions concernent la saisie de cet étudiant | Prêt côté API (contributions triées, additivité testée) ; affichage à faire |
 | Explications compréhensibles | `src/explainability/`, assistant | Le texte reprend les contributions calculées | Préparé |
-| Recommandations par règles et facteurs du modèle | `src/recommendations/` | Chaque conseil cite la règle et le facteur qui l'ont déclenché | Préparé |
-| Conseils adaptés à l'étudiant | `src/recommendations/` | Deux saisies différentes peuvent produire des conseils différents | Préparé |
+| Recommandations par règles et facteurs du modèle | `src/recommendations/engine.py` (`REGLES`) | Chaque conseil cite la règle et le facteur qui l'ont déclenché | Prêt (au plus 3, triées par gain estimé) |
+| Conseils adaptés à l'étudiant | `src/recommendations/engine.py` | Deux saisies différentes peuvent produire des conseils différents | Prêt (aucun conseil hors plage saine ; message positif si rien n'est à améliorer) |
 | Questions sur la productivité | `CAPABILITIES` | La réponse s'appuie sur un extrait de données disponibles | Préparé |
 | Expliquer une prédiction | `CAPABILITIES` | Le texte correspond à l'explication SHAP stockée | Préparé |
 | Interpréter les indicateurs | `CAPABILITIES` | Les chiffres cités sont ceux du tableau de bord | Préparé |
@@ -147,7 +149,7 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 | Modèle chargé une seule fois | `backend/app/services/prediction.py` (lifespan de `main.py`) | Version de scikit-learn, empreintes du modèle et de la référence SHAP contrôlées au démarrage ; `models/` vide : message clair, routes concernées en 503, `"modele": "down"` dans `/api/health` | Prêt |
 | Validation Pydantic | `backend/app/schemas/` | Le schéma de santé décrit la réponse | Prêt |
 | PostgreSQL et SQLAlchemy | `backend/app/database/`, `backend/app/models/`, service Compose | Le champ `database` vaut `up` lorsque PostgreSQL est démarré, `down` sinon | Prêt |
-| Migrations | `backend/alembic/`, `backend/alembic.ini` | La migration redonne exactement les modèles (`alembic check`) et s'annule ; base PostgreSQL à jour (`backend/tests/test_migrations.py`) | Prêt |
+| Migrations | `backend/alembic/`, `backend/alembic.ini` | Les migrations 0001 et 0002 redonnent exactement les modèles (`alembic check`) et s'annulent sans perdre les prédictions existantes ; base PostgreSQL à jour (`backend/tests/test_migrations.py`) | Prêt |
 | Authentification et rôles | `backend/app/core/security.py`, `backend/app/api/deps.py` | Jeton expiré, falsifié ou d'un compte supprimé : 401 ; compte désactivé : 403 ; étudiant sur une route admin : 403 | Prêt |
 | Configuration et secrets | `backend/app/core/config.py`, `.env.example`, `.gitignore` | `.env` n'est pas versionné ; hors développement, l'API refuse de démarrer avec la clé JWT d'exemple | Prêt |
 | Journalisation | `backend/app/core/logging.py` | Les erreurs inattendues sont journalisées sans renvoyer la pile au client | Prêt |
@@ -162,6 +164,7 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 - Ne pas présenter une prédiction comme un résultat certain.
 - Ne pas mélanger une ligne du jeu Kaggle avec le compte d'un étudiant.
 - Ne pas présenter les indicateurs du jeu Kaggle comme des statistiques des utilisateurs.
+- Ne pas recommander une valeur hors plage saine, même si le modèle linéaire y gagnerait (sommeil au-delà de 9 h, par exemple).
 - Ne pas calculer un indicateur de tableau de bord à partir de valeurs inventées.
 - Ne pas faire répondre l'assistant lorsqu'aucun résultat stocké ne permet de répondre.
 - Ne pas ajouter de rôle technicien.
