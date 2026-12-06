@@ -29,7 +29,7 @@ http://127.0.0.1:8001/docs une fois l'API lancée (voir le README, section Backe
 | 401 | Jeton absent, invalide, expiré, ou compte supprimé | `{"detail": "Authentification requise : jeton absent, invalide ou expiré."}` |
 | 403 | Compte désactivé, ou étudiant sur une route administrateur | `{"detail": "Ce compte est désactivé. Contacter un administrateur."}` ou `{"detail": "Accès réservé aux administrateurs."}` |
 | 404 | Ressource inconnue, ou prédiction d'un autre compte | `{"detail": "Prédiction introuvable."}` |
-| 409 | Email déjà utilisé, dernier administrateur protégé | `{"detail": "Un compte existe déjà avec cet email."}` |
+| 409 | Email déjà utilisé, dernier administrateur protégé, recommandations d'une prédiction faite avec un autre modèle | `{"detail": "Un compte existe déjà avec cet email."}` |
 | 422 | Données refusées : un élément par champ | voir ci-dessous |
 | 503 | Modèle ou jeu préparé absent côté serveur | `{"detail": "Aucun modèle entraîné : le dossier … est vide ou absent. Lancer : …"}` |
 
@@ -63,6 +63,8 @@ envoyée n'est jamais renvoyée.
 | `GET /api/predictions/me` | connecté |
 | `GET /api/predictions/{id}` | connecté, propriétaire de la prédiction |
 | `DELETE /api/predictions/{id}` | connecté, propriétaire de la prédiction |
+| `GET /api/predictions/{id}/recommendations` | connecté, propriétaire de la prédiction |
+| `POST /api/recommendations/simulation` | connecté |
 | `GET /api/dashboard/indicators` | connecté |
 | `GET /api/dashboard/shap-global` | connecté |
 | `GET /api/dashboard/me` | connecté |
@@ -255,11 +257,24 @@ Réponse 201 :
     "bornage": {"applique": false, "message": null},
     "avertissement": "Ces contributions décrivent le comportement du modèle, qui reproduit la formule du jeu de données synthétique. Elles ne mesurent pas l'effet réel (causal) d'un changement d'habitude chez un étudiant."
   },
+  "recommandations": {
+    "recommandations": [
+      {"regle": "CONCENTRATION_SESSIONS", "variable": "focus_score", "valeur_actuelle": 70.0, "valeur_cible": 80.0, "gain_estime": 3.2372814523720903, "priorite": "haute", "…": "…"},
+      {"regle": "TELEPHONE_REDUIT", "variable": "phone_usage_hours", "valeur_actuelle": 4.0, "valeur_cible": 2.0, "gain_estime": 3.2372611243888283, "priorite": "haute", "…": "…"},
+      {"regle": "SOMMEIL_PLAGE_SAINE", "variable": "sleep_hours", "valeur_actuelle": 7.0, "valeur_cible": 8.0, "gain_estime": 2.697744256984965, "priorite": "moyenne", "…": "…"}
+    ],
+    "score_actuel": 60.93,
+    "score_simule": 70.11,
+    "gain_total_estime": 9.18,
+    "…": "…"
+  },
   "avertissement": "Ce score est une estimation produite par un modèle entraîné sur un jeu de données Kaggle synthétique. Ce n'est ni une note, ni une évaluation, ni un diagnostic : il sert à repérer les habitudes qui pèsent le plus dans le calcul."
 }
 ```
 
-L'exemple ne montre que 2 des 6 contributions ; la réponse réelle les contient toutes.
+L'exemple ne montre que 2 des 6 contributions et abrège les recommandations
+(`"…"`) ; la réponse réelle contient tout. Le format complet des recommandations
+est décrit avec `GET /api/predictions/{id}/recommendations`.
 
 À afficher :
 
@@ -273,7 +288,10 @@ L'exemple ne montre que 2 des 6 contributions ; la réponse réelle les contient
   contributions redonne `score_brut` (graphique en cascade possible) ;
 - `explication.bornage` : quand le modèle sort de l'échelle 0-100,
   `score_borne` vaut `true`, `score` est ramené à 0 ou 100, et `bornage.message`
-  l'explique.
+  l'explique ;
+- `recommandations` : au plus trois conseils, enregistrés avec la prédiction.
+  Ce champ vaut `null` pour une prédiction enregistrée avant l'ajout des
+  recommandations : utiliser alors `GET /api/predictions/{id}/recommendations`.
 
 Une saisie refusée renvoie 422, avec un élément par champ en cause
 (`loc = ["body", "<champ>"]`). Les messages possibles sont :
@@ -320,6 +338,165 @@ y compris pour un administrateur, qui passe par `/api/admin/predictions`.
 ### `DELETE /api/predictions/{id}` — connecté, propriétaire
 
 Réponse 204 sans corps, ou 404 dans les mêmes cas que ci-dessus.
+
+## Recommandations
+
+Les recommandations viennent du moteur de règles `src/recommendations/engine.py`.
+Un conseil n'est proposé que si le facteur peut encore progresser vers une plage
+saine :
+
+| Facteur | Objectif | Pas maximal proposé | Règle |
+| --- | --- | --- | --- |
+| Étude | jusqu'à 6 h | +1 h | `ETUDE_PROGRESSIVE` |
+| Sommeil | 8 h, plage 7 à 9 h (jamais plus de 9 h) | +1 h | `SOMMEIL_PLAGE_SAINE` |
+| Téléphone | 2 h | −2 h | `TELEPHONE_REDUIT` |
+| Stress | 3/10 | −2 | `STRESS_APAISE` |
+| Concentration | 80/100 | +10 | `CONCENTRATION_SESSIONS` |
+| Présence | 90 % | +10 points | `PRESENCE_REGULIERE` |
+
+Autres règles :
+
+- étude + sommeil + téléphone ne dépasse jamais 24 h dans l'état recommandé ;
+- au plus trois recommandations, triées par gain estimé décroissant ;
+- un gain de moins de 0,25 point n'est pas proposé ;
+- priorité `haute` à partir de 3 points de gain, `moyenne` à partir de 1, `basse` en dessous ;
+- `gain_estime` vaut exactement coefficient du modèle × écart, puisque le modèle est linéaire.
+
+### `GET /api/predictions/{id}/recommendations` — connecté, propriétaire
+
+Recommandations d'une prédiction. Pour une prédiction enregistrée avant l'ajout
+des recommandations (`recommandations` à `null`), elles sont recalculées à
+partir de la saisie et de l'explication enregistrées, si la prédiction vient
+du modèle actuel. Sinon, l'API répond 409. Elle répond 404 si la prédiction est
+celle d'un autre compte.
+
+Réponse 200 pour l'étudiant exemple (4 h d'étude, concentration 70,
+sommeil 7,5 h, téléphone 3 h, stress 4, présence 85 %) :
+
+```json
+{
+  "recommandations": [
+    {
+      "regle": "ETUDE_PROGRESSIVE",
+      "variable": "study_hours_per_day",
+      "libelle": "Heures d'étude par jour",
+      "unite": "h",
+      "valeur_actuelle": 4.0,
+      "valeur_cible": 5.0,
+      "ecart": 1.0,
+      "contribution_shap_actuelle": -5.500348184273898,
+      "raison": "facteur qui fait baisser votre score par rapport à l'étudiant moyen",
+      "gain_estime": 4.316378931929734,
+      "priorite": "haute",
+      "titre": "Ajouter un peu de temps d'étude",
+      "conseil": "Ajoutez environ 1 h d'étude par jour pour atteindre 5 h, par exemple en blocs de 25 à 50 minutes séparés de courtes pauses. Inutile d'aller au-delà de 6 h : la fatigue réduit l'efficacité.",
+      "mention": "Gain estimé par le modèle : estimation statistique, pas une garantie."
+    },
+    {
+      "regle": "CONCENTRATION_SESSIONS",
+      "variable": "focus_score",
+      "libelle": "Score de concentration",
+      "unite": "/100",
+      "valeur_actuelle": 70.0,
+      "valeur_cible": 80.0,
+      "ecart": 10.0,
+      "contribution_shap_actuelle": 1.7726139252644908,
+      "raison": "facteur favorable qui peut encore progresser dans la plage saine",
+      "gain_estime": 3.2372814523720903,
+      "priorite": "haute",
+      "titre": "Travailler la concentration",
+      "conseil": "Pour gagner en concentration (objectif 80/100), travaillez par sessions courtes sur un seul objectif à la fois, dans un endroit calme, sans notifications.",
+      "mention": "Gain estimé par le modèle : estimation statistique, pas une garantie."
+    },
+    {
+      "regle": "TELEPHONE_REDUIT",
+      "variable": "phone_usage_hours",
+      "libelle": "Temps d'utilisation du téléphone",
+      "unite": "h",
+      "valeur_actuelle": 3.0,
+      "valeur_cible": 2.0,
+      "ecart": -1.0,
+      "contribution_shap_actuelle": 5.2522740783826265,
+      "raison": "facteur favorable qui peut encore progresser dans la plage saine",
+      "gain_estime": 1.6186305621944141,
+      "priorite": "moyenne",
+      "titre": "Réduire le temps passé sur le téléphone",
+      "conseil": "Essayez de réduire le téléphone d'environ 1 h par jour (objectif 2 h) : notifications coupées ou téléphone dans une autre pièce pendant le travail, et des plages sans écran choisies à l'avance.",
+      "mention": "Gain estimé par le modèle : estimation statistique, pas une garantie."
+    }
+  ],
+  "score_actuel": 58.51,
+  "score_simule": 67.68,
+  "gain_total_estime": 9.17,
+  "score_brut_actuel": 58.50696617110986,
+  "score_brut_simule": 67.6792571176061,
+  "heures_recommandees": 14.5,
+  "message": "En appliquant ces 3 recommandations, le modèle estime votre score à 67,68 au lieu de 58,51.",
+  "avertissement": "Ces recommandations viennent de règles simples et d'un modèle entraîné sur un jeu de données synthétique. Les gains sont des estimations statistiques, pas une garantie, et ne remplacent pas l'avis d'un professionnel de santé ou d'accompagnement."
+}
+```
+
+À afficher :
+
+- une carte par recommandation : `titre`, `conseil`, la valeur actuelle, la cible
+  et le gain, avec la `mention` ;
+- `score_simule`, le score estimé si tout est appliqué ;
+- `avertissement`.
+
+Quand tout est déjà dans les plages saines, `recommandations` est vide et
+`message` commence par « Bravo : chacune de vos habitudes est déjà dans la plage
+saine visée… ».
+
+### `POST /api/recommendations/simulation` — connecté
+
+Simulation « et si… », prévue pour des curseurs : nouveau score estimé et écart,
+**sans rien enregistrer**. Le point de départ est soit une prédiction de
+l'utilisateur (`prediction_id`), soit une saisie complète (`base`), jamais les
+deux. `modifications` ne contient que les champs changés.
+
+Requête :
+
+```json
+{"prediction_id": 53, "modifications": {"sleep_hours": 8, "phone_usage_hours": 2}}
+```
+
+ou :
+
+```json
+{"base": {"study_hours_per_day": 4, "focus_score": 70, "sleep_hours": 7.5, "phone_usage_hours": 3, "stress_level": 4, "attendance_percentage": 85}, "modifications": {"sleep_hours": 8}}
+```
+
+Réponse 200 :
+
+```json
+{
+  "prediction_id": 53,
+  "score_initial": 58.51,
+  "score_simule": 61.47,
+  "ecart": 2.96,
+  "niveau_initial": {"code": "moyen", "libelle": "Moyen", "seuils": {"faible_si_inferieur_a": 40.0, "eleve_a_partir_de": 60.0}},
+  "niveau_simule": {"code": "eleve", "libelle": "Élevé", "seuils": {"faible_si_inferieur_a": 40.0, "eleve_a_partir_de": 60.0}},
+  "variations": [
+    {"variable": "phone_usage_hours", "libelle": "Temps d'utilisation du téléphone", "unite": "h", "valeur_initiale": 3.0, "valeur_simulee": 2.0, "effet_estime": 1.6186305621944141},
+    {"variable": "sleep_hours", "libelle": "Heures de sommeil", "unite": "h", "valeur_initiale": 7.5, "valeur_simulee": 8.0, "effet_estime": 1.3488721284924825}
+  ],
+  "avertissements": [],
+  "mention": "Gain estimé par le modèle : estimation statistique, pas une garantie."
+}
+```
+
+`avertissements` signale une valeur simulée hors plage saine, sans la refuser,
+par exemple : « Au-delà de 9 h de sommeil, le modèle linéaire continue
+d'augmenter le score, mais ce n'est pas un objectif recommandé. » Il signale
+aussi plus de 6 h d'étude, moins de 7 h de sommeil, ou un total étude +
+sommeil + téléphone au-delà de 24 h. Afficher ces messages près des curseurs.
+
+Erreurs :
+
+- 404 si `prediction_id` est la prédiction d'un autre compte ;
+- 422 par champ, situé sous `modifications` ou `base` :
+  `{"detail": [{"loc": ["body", "modifications", "sleep_hours"], "msg": "30 hors des bornes [0 ; 24]", "type": "saisie_invalide"}]}` ;
+- 422 si `prediction_id` et `base` sont tous deux présents ou tous deux absents.
 
 ## Tableau de bord
 
