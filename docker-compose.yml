@@ -50,6 +50,10 @@ services:
       - ./models:/app/models:ro
       # Jeu Kaggle préparé, pour les indicateurs du tableau de bord.
       - ./data/processed:/app/data/processed:ro
+      # Mise à jour des données par l'administrateur : data/raw lu seulement (copie de test.csv
+      # et sample_submission.csv), imports écrits dans data/imports.
+      - ./data/raw:/app/data/raw:ro
+      - ./data/imports:/app/data/imports
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     depends_on:
       postgres:
