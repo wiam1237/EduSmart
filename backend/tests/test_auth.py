@@ -74,7 +74,9 @@ def test_connexion_reussie_renvoie_un_jeton_bearer(client, creer_compte) -> None
     assert corps["token_type"] == "bearer"
     assert corps["expires_in"] == settings.jwt_expire_minutes * 60
     charge = jwt.decode(corps["access_token"], settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
-    assert set(charge) == {"sub", "type", "iat", "exp"}  # ni email, ni rôle, ni mot de passe
+    # Ni email, ni rôle, ni mot de passe ; « mdp » n'est que la version du mot de passe (horodatage).
+    assert set(charge) == {"sub", "type", "iat", "exp", "mdp"}
+    assert charge["mdp"] == 0  # mot de passe jamais réinitialisé
 
 
 def test_connexion_echouee_meme_message_pour_email_ou_mot_de_passe(client, creer_compte) -> None:
