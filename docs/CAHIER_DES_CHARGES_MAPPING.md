@@ -12,8 +12,11 @@ du modèle au démarrage, prédiction expliquée et enregistrée, historique,
 tableau de bord (indicateurs Kaggle, SHAP global, statistiques personnelles) ;
 routes décrites dans `docs/API.md`. La semaine 5 a réalisé les recommandations
 personnalisées (moteur de règles, enregistrement avec la prédiction, simulation
-« et si… ») et la note de passation (`docs/PASSATION.md`). L'assistant et les
-écrans restent à faire.
+« et si… ») et la note de passation (`docs/PASSATION.md`). La partie 6 a complété
+les exigences backend restantes : réinitialisation du mot de passe (3.1), mise à
+jour des données par l'administrateur (3.2), profils à faible productivité (1.3)
+et statistiques globales de la plateforme (3.1). L'assistant et les écrans
+restent à faire.
 
 Statuts utilisés :
 
@@ -31,7 +34,7 @@ comme un suivi longitudinal.
 
 | Exigence | Module | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- | --- |
-| Collecter et gérer les données étudiants | Data | `src/data_processing/pipeline.py`, futur service `backend/app/services/data` | Les trois CSV sont lus depuis `data/raw` ; les jeux préparés sont écrits dans `data/processed` | Prêt pour la lecture et la préparation (`pipeline.py`) ; gestion par l'administrateur préparée |
+| Collecter et gérer les données étudiants | Data | `src/data_processing/pipeline.py`, `backend/app/services/jeux_donnees.py` | Les trois CSV sont lus depuis `data/raw` ; les jeux préparés sont écrits dans `data/processed` ; un train.csv importé par l'administrateur est validé et stocké dans `data/imports/<n°>/` | Prêt (`POST /api/admin/dataset`, `backend/tests/test_jeux_donnees.py`) |
 | Analyser habitudes et comportements | Data Science | `notebooks/01_analyse_exploratoire.ipynb`, `src/exploratory_analysis/indicators.py` | Les analyses listées plus bas s'appuient sur les colonnes réellement présentes | Prêt |
 | Prédire un score de productivité | Machine Learning | `src/machine_learning/model_store.py`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Prêt côté API (`POST /api/predictions`, `backend/app/services/prediction.py`, `backend/tests/test_predictions.py`) ; formulaire React préparé |
 | Identifier les facteurs d'influence | Data Science, explicabilité | `src/exploratory_analysis/indicators.py`, `src/explainability/shap_explainer.py` | Les facteurs affichés proviennent du calcul, pas d'une liste figée | Prêt pour les facteurs associés (corrélations) et l'importance SHAP du modèle |
@@ -39,9 +42,10 @@ comme un suivi longitudinal.
 | Recommandations personnalisées | Recommandations | `src/recommendations/engine.py`, `backend/app/services/prediction.py`, `POST /api/predictions`, `GET /api/predictions/{id}/recommendations`, `POST /api/recommendations/simulation` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant (`regle`, `variable`, contribution SHAP, gain = coefficient × écart) ; cibles dans des plages saines (`backend/tests/test_recommendations_engine.py`, `test_recommandations_api.py`, `test_parcours_complet.py`) | Prêt côté API ; affichage à faire |
 | Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, `backend/app/services/indicateurs.py`, `backend/app/api/routes/dashboard.py`, futures pages React | Chaque indicateur affiché a une source calculée ; indicateurs Kaggle et statistiques personnelles dans des réponses séparées, chacune avec sa `source` (`backend/tests/test_dashboard.py`) | Prêt côté API (`/api/dashboard/indicators`, `/shap-global`, `/me`) ; pages React préparées |
 | Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/` | Aucune statistique n'est produite si elle n'est pas stockée | Préparé |
-| Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`) | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt pour les comptes (`/api/admin/users`, `backend/tests/test_admin.py`) ; données et suivi préparés |
+| Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`) | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt côté API : comptes (`/api/admin/users`), données (`/api/admin/dataset`), suivi (`/api/admin/profils-faibles`, `/api/admin/statistiques`) ; écrans à faire |
 | Deux rôles seulement | Authentification | `backend/app/core/roles.py`, colonne `role` de `utilisateurs` | L'énumération contient uniquement `administrateur` et `etudiant` ; un autre rôle est refusé (422) | Prêt |
 | Comptes et authentification | Authentification | `backend/app/api/routes/auth.py`, `backend/app/core/security.py`, `backend/app/services/comptes.py` | Inscription étudiant, connexion JWT, mot de passe haché argon2, jamais renvoyé (`backend/tests/test_auth.py`, `test_profil.py`) | Prêt |
+| Réinitialisation du mot de passe (3.1) | Authentification | `backend/app/services/reinitialisation.py`, `backend/app/models/jeton_reinitialisation.py` (migration `0003`), `POST /api/auth/password-reset/request` et `/confirm`, `POST /api/admin/users/{id}/password-reset` | Jeton aléatoire stocké haché (SHA-256), 30 min, usage unique ; réponse identique que l'email existe ou non ; sans service d'email, lien journalisé en développement seulement ; sessions ouvertes fermées après réinitialisation ; réinitialisation forcée par l'administrateur (`backend/tests/test_reinitialisation.py`) | Prêt côté API ; écrans à faire |
 
 ## Module Data
 
@@ -58,7 +62,7 @@ Tests : `backend/tests/test_pipeline.py`.
 | Normalisation numérique lorsque nécessaire | `src/data_processing/pipeline.py` (option `--sans-normalisation`) | La normalisation est justifiée par le modèle qui la requiert | Prêt |
 | Séparation entraînement / évaluation | `src/data_processing/pipeline.py` (80/20, `random_state` = 42) | Le jeu d'évaluation n'est pas réutilisé pour ajuster le modèle | Prêt |
 | Stockage des données préparées | `src/data_processing/pipeline.py`, `data/processed/`, `models/preprocesseur.joblib` | Les fichiers produits sont ignorés par Git | Prêt |
-| Mise à jour par l'administrateur | futur service data et route admin | Un étudiant ne peut pas remplacer le jeu d'entraînement | Préparé |
+| Mise à jour par l'administrateur (3.2) | `backend/app/services/jeux_donnees.py`, `POST /api/admin/dataset`, `POST /api/admin/dataset/{id}/recalcul`, table `imports_donnees` (migration `0004`) | Structure vérifiée (colonnes, types, bornes de `BORNES_VALIDES`) avec rapport d'erreurs par colonne et numéro de ligne ; fichier validé stocké dans `data/imports/<n°>/`, jamais dans `data/raw` ; pipeline et indicateurs recalculables ; imports tracés (qui, quand, résultat) ; un étudiant reçoit 403 (`backend/tests/test_jeux_donnees.py`) | Prêt côté API ; réentraînement du modèle : commande manuelle (`EDUSMART_DOSSIER_BRUT`, voir `docs/PASSATION.md`) |
 
 ## Module Data Science
 
@@ -137,9 +141,10 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 | Conserver les prédictions successives | `backend/app/models/prediction.py`, table `predictions` (migration `0001`) | Chaque prédiction reste consultable après redémarrage | Prêt (saisie, score brut et affiché, explication SHAP et version du modèle enregistrés ; `GET /api/predictions/{id}` ; supprimée en cascade avec le compte) |
 | Historique par étudiant | `backend/app/api/routes/predictions.py`, `/api/dashboard/me` | Un étudiant ne voit que ses prédictions : celle d'un autre compte répond 404 (`backend/tests/test_historique.py`) | Prêt (paginé, le plus récent d'abord ; suppression) |
 | Suivi des prédictions par l'administrateur | `GET /api/admin/predictions` | Toutes les prédictions, filtrables par compte ; 403 pour un étudiant | Prêt |
-| Indicateurs globaux pour l'administrateur | futur routeur admin | Les totaux portent sur les données autorisées à ce rôle | Préparé |
+| Indicateurs globaux pour l'administrateur (3.1) | `backend/app/services/plateforme.py`, `GET /api/admin/statistiques` | Comptes par rôle et actifs, nombre de prédictions, score moyen, répartition des niveaux (dernière prédiction de chaque utilisateur), activité sur 7 et 30 jours et par jour ; `source.type = "plateforme"`, séparé des indicateurs Kaggle (`backend/tests/test_plateforme.py`) | Prêt côté API |
+| Profils à faible productivité (1.3) | `backend/app/services/plateforme.py`, `GET /api/admin/profils-faibles` | Dernière prédiction de chaque utilisateur de niveau faible (score < 40), avec ses principales contributions SHAP négatives ; paginé (`backend/tests/test_plateforme.py`) | Prêt côté API |
 | Gestion des comptes | `backend/app/api/routes/admin.py`, `backend/app/api/routes/utilisateurs.py`, `app.scripts.creer_admin` | Création, consultation, désactivation, changement de rôle et suppression sans rôle supplémentaire ; le dernier administrateur actif est protégé | Prêt |
-| Gestion et mise à jour des données | rôle administrateur | Le remplacement du jeu est tracé et réservé à l'administrateur | Préparé |
+| Gestion et mise à jour des données | `backend/app/services/jeux_donnees.py`, `/api/admin/dataset`, table `imports_donnees` | Le remplacement du jeu est tracé et réservé à l'administrateur ; `data/raw` n'est jamais modifié | Prêt côté API |
 
 ## Socle technique de cette étape
 
