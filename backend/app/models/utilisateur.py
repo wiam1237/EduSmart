@@ -12,6 +12,7 @@ from app.core.roles import UserRole
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.models.jeton_reinitialisation import JetonReinitialisation
     from app.models.prediction import Prediction
 
 LONGUEUR_EMAIL = 320  # 64 (partie locale) + 1 + 255 (domaine)
@@ -56,11 +57,18 @@ class Utilisateur(Base):
         DateTime(timezone=True), default=maintenant, onupdate=maintenant, server_default=func.now()
     )
 
+    # Dernière réinitialisation du mot de passe (migration 0003) : les jetons de connexion
+    # émis avant cette date sont refusés, ce qui ferme les sessions ouvertes.
+    mot_de_passe_modifie_le: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     predictions: Mapped[list[Prediction]] = relationship(
         back_populates="utilisateur",
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="Prediction.cree_le.desc()",
+    )
+    jetons_reinitialisation: Mapped[list[JetonReinitialisation]] = relationship(
+        back_populates="utilisateur", cascade="all, delete-orphan", passive_deletes=True
     )
 
     @validates("email")
