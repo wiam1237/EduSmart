@@ -27,7 +27,8 @@ Prédiction (``predire``)
 ``predire_un_etudiant`` donne le score affiché, ``expliquer_un_etudiant`` l'explication
 SHAP ; la prédiction est enregistrée avec la saisie, le score brut et borné, l'explication
 et la version du modèle (empreinte de ``modele_final.json``). Le niveau (faible / moyen /
-élevé) reprend les seuils de productivité de ``indicators.py``.
+élevé) reprend les seuils de productivité de ``indicators.py``. Les recommandations du
+moteur ``src.recommendations.engine`` sont calculées et enregistrées avec la prédiction.
 
 Historique : ``lister_predictions`` (la plus récente d'abord, filtrable par utilisateur),
 ``obtenir_prediction_de`` (404 si la prédiction est celle d'un autre compte) et
@@ -296,10 +297,14 @@ CLES_EXPLICATION = ("valeur_de_base", "somme_contributions", "unite", "contribut
 
 
 class SaisieRefusee(Exception):
-    """Saisie refusée par le modèle ; ``erreurs`` associe un message à chaque champ."""
+    """Saisie refusée par le modèle ; ``erreurs`` associe un message à chaque champ.
 
-    def __init__(self, erreurs: dict[str, str]) -> None:
+    ``prefixe`` situe les champs dans le corps de la requête (par exemple ``("modifications",)``).
+    """
+
+    def __init__(self, erreurs: dict[str, str], prefixe: tuple[str, ...] = ()) -> None:
         self.erreurs = dict(erreurs)
+        self.prefixe = prefixe
         super().__init__("Saisie refusée : " + ", ".join(self.erreurs))
 
 
@@ -325,14 +330,16 @@ def predire(db: Session, utilisateur: Utilisateur, saisie: dict[str, Any]) -> Pr
         raise SaisieRefusee(exc.erreurs) from None
     if explication["score_predit"] != score:  # les deux fonctions partagent le modèle : jamais attendu
         raise RuntimeError("Score de l'explication différent du score prédit.")
+    valeurs = {v: float(saisie[v]) for v in VARIABLES_SAISIES}
 
     prediction = Prediction(
         utilisateur_id=utilisateur.id,
-        **{v: float(saisie[v]) for v in VARIABLES_SAISIES},
+        **valeurs,
         score_brut=float(explication["score_brut"]),
         score=float(score),
         score_borne=bool(explication["score_borne"]),
         explication={cle: explication[cle] for cle in CLES_EXPLICATION},
+        recommandations=calculer_recommandations(charge, valeurs, explication),
         version_modele=charge.version,
     )
     db.add(prediction)
@@ -381,3 +388,96 @@ def supprimer_prediction(db: Session, prediction: Prediction) -> None:
     db.delete(prediction)
     db.commit()
     logger.info("Prédiction %d supprimée.", prediction.id)
+
+
+# --- Recommandations et simulation -------------------------------------------------------------
+
+
+class RecommandationsIndisponibles(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Cette prédiction a été faite avec une autre version du modèle et n'a pas de "
+            "recommandations enregistrées : refaire une prédiction pour en obtenir.",
+            status_code=409,
+        )
+
+
+def calculer_recommandations(
+    charge: ModeleCharge, valeurs: dict[str, float], explication: dict[str, Any]
+) -> dict[str, Any]:
+    """Recommandations du moteur pour une saisie validée et son explication SHAP."""
+    from src.recommendations.engine import recommander
+
+    return recommander(valeurs, explication, charge.metadonnees["coefficients"]["par_variable"])
+
+
+def recommandations_de(prediction: Prediction) -> dict[str, Any]:
+    """Recommandations enregistrées ; recalculées pour une prédiction antérieure à la migration 0002.
+
+    Le recalcul utilise la saisie et l'explication enregistrées, seulement si la prédiction
+    vient du modèle actuellement chargé (sinon 409 : les coefficients ont pu changer).
+    """
+    if prediction.recommandations is not None:
+        return prediction.recommandations
+    charge = obtenir_modele()
+    if prediction.version_modele != charge.version:
+        raise RecommandationsIndisponibles()
+    return calculer_recommandations(charge, prediction.saisie, prediction.explication)
+
+
+def simuler(
+    db: Session,
+    utilisateur: Utilisateur,
+    modifications: dict[str, Any],
+    prediction_id: int | None = None,
+    base: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Score estimé après modification de certaines valeurs, sans rien enregistrer.
+
+    Départ : une prédiction de ``utilisateur`` (404 sinon) ou une saisie complète ``base``.
+    Lève ``SaisieRefusee`` (champs situés sous ``base`` ou ``modifications``).
+    """
+    charge = obtenir_modele()
+    from src.machine_learning.model_store import SaisieInvalide, predire_un_etudiant, valider_saisie
+    from src.recommendations.engine import MENTION, valeurs_hors_plage_saine
+
+    if prediction_id is not None:
+        depart = obtenir_prediction_de(db, utilisateur, prediction_id).saisie
+    else:
+        try:
+            depart = valider_saisie(base, charge.metadonnees)
+        except SaisieInvalide as exc:
+            raise SaisieRefusee(exc.erreurs, ("base",)) from None
+    try:
+        simulee = valider_saisie({**depart, **modifications}, charge.metadonnees)
+    except SaisieInvalide as exc:
+        raise SaisieRefusee(exc.erreurs, ("modifications",)) from None
+
+    score_initial = predire_un_etudiant(depart, charge.dossier_modeles)
+    score_simule = predire_un_etudiant(simulee, charge.dossier_modeles)
+    coefficients = charge.metadonnees["coefficients"]["par_variable"]
+    libelles = charge.reference_shap["libelles"]
+    variations = [
+        {
+            "variable": v,
+            "libelle": libelles[v]["libelle"],
+            "unite": libelles[v]["unite"],
+            "valeur_initiale": depart[v],
+            "valeur_simulee": simulee[v],
+            "effet_estime": coefficients[v] * (simulee[v] - depart[v]),
+        }
+        for v in VARIABLES_SAISIES
+        if simulee[v] != depart[v]
+    ]
+    variations.sort(key=lambda x: -abs(x["effet_estime"]))
+    return {
+        "prediction_id": prediction_id,
+        "score_initial": score_initial,
+        "score_simule": score_simule,
+        "ecart": round(score_simule - score_initial, 2),
+        "niveau_initial": niveau_du_score(score_initial),
+        "niveau_simule": niveau_du_score(score_simule),
+        "variations": variations,
+        "avertissements": valeurs_hors_plage_saine(simulee),
+        "mention": MENTION,
+    }
