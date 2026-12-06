@@ -14,16 +14,19 @@ exemples JSON réels, est dans [API.md](API.md).
 | Modèle | Comparaison des 4 modèles imposés, sélection des variables, optimisation, modèle final (régression linéaire, 6 variables) | `src/machine_learning/`, `notebooks/02_modelisation.ipynb`, `models/modele_final.*` |
 | SHAP | Importance globale et explication de chaque prédiction | `src/explainability/shap_explainer.py`, `notebooks/03_explicabilite.ipynb`, `models/shap_*.json` |
 | Recommandations | Moteur de règles avec plages saines, au plus 3 conseils, gain estimé par le modèle, score simulé | `src/recommendations/engine.py` |
-| API | Comptes et rôles (JWT), prédiction expliquée et enregistrée, recommandations, simulation « et si… », historique, tableau de bord, administration | `backend/app/`, migrations `backend/alembic/` (0001, 0002) |
-| Tests | 259 tests, dont un parcours complet de l'étudiant | `backend/tests/` |
+| API | Comptes et rôles (JWT), réinitialisation du mot de passe, prédiction expliquée et enregistrée, recommandations, simulation « et si… », historique, tableau de bord, administration (comptes, import de données, profils faibles, statistiques de la plateforme) | `backend/app/`, migrations `backend/alembic/` (0001 à 0004) |
+| Tests | 306 tests, dont un parcours complet de l'étudiant | `backend/tests/` |
 
 Le frontend actuel ne fait qu'afficher l'état de l'API (`frontend/src/pages/HomePage.jsx`).
 
 ## 2. Ce qui reste à faire (partie 2, S6 à S10)
 
 1. **Connexion et profil** : inscription, connexion, déconnexion, profil (nom, mot de
-   passe, suppression du compte) ; écrans administrateur selon le rôle
-   (`GET /api/auth/me` donne `role`).
+   passe, suppression du compte), « mot de passe oublié » (formulaire email, puis page
+   `/reinitialiser-mot-de-passe?jeton=…` qui appelle `POST /api/auth/password-reset/confirm`) ;
+   écrans administrateur selon le rôle (`GET /api/auth/me` donne `role`) : comptes
+   (dont la réinitialisation forcée), import d'un train.csv avec affichage du rapport
+   d'erreurs, profils à faible productivité, statistiques de la plateforme.
 2. **Formulaire et résultat** : formulaire construit depuis `GET /api/predictions/schema`,
    affichage du score, du niveau et de l'avertissement, contributions SHAP (barres ou
    cascade) et historique (`/api/predictions/me`, détail, suppression).
@@ -90,7 +93,7 @@ Toutes les commandes partent de la racine du dépôt, sauf indication contraire.
 
    ```bash
    cd backend
-   python -m alembic upgrade head   # doit afficher 0002 avec : python -m alembic current
+   python -m alembic upgrade head   # doit afficher 0004 avec : python -m alembic current
    ```
 
 7. Premier administrateur (toujours depuis `backend/`) :
@@ -125,11 +128,41 @@ Toutes les commandes partent de la racine du dépôt, sauf indication contraire.
     npm run dev                      # http://127.0.0.1:5173
     ```
 
-11. Tests (depuis `backend/`) : `python -m pytest` (259 tests, environ 3 minutes).
+11. Tests (depuis `backend/`) : `python -m pytest` (306 tests, environ 5 minutes).
 
 Variante tout Docker : `docker compose up --build` après l'étape 4. L'image de l'API
 n'embarque pas le modèle : `src/`, `models/` et `data/processed/` sont montés en lecture
-seule, il faut donc les avoir générés avant.
+seule, il faut donc les avoir générés avant. `data/raw/` est monté en lecture seule et
+`data/imports/` en écriture (imports de l'administrateur).
+
+### Réentraîner le modèle sur un train.csv importé (manuel)
+
+L'API valide, stocke (`data/imports/<n°>/`) et recalcule le pipeline et les indicateurs
+d'un import, mais ne remplace **jamais** le modèle. Pour réentraîner sur l'import n°4
+(fichier validé, visible dans `GET /api/admin/dataset`), depuis la racine du dépôt :
+
+1. Sauvegarder `models/` et `data/processed/` (ils vont être réécrits).
+2. Désigner le dossier de l'import comme dossier brut pour toute la session, puis
+   relancer la chaîne de l'étape 4 :
+
+   ```bash
+   # Windows (PowerShell) : $env:EDUSMART_DOSSIER_BRUT = "data/imports/0004"
+   export EDUSMART_DOSSIER_BRUT=data/imports/0004
+   python -m src.data_processing.pipeline
+   python -m src.machine_learning.training
+   python -m src.machine_learning.selection
+   python -m src.machine_learning.tuning
+   python -m src.machine_learning.model_store
+   python -m src.explainability.shap_explainer
+   unset EDUSMART_DOSSIER_BRUT        # PowerShell : Remove-Item Env:EDUSMART_DOSSIER_BRUT
+   ```
+
+   `data/raw/` n'est pas modifié. Relire les métriques de `models/modele_final.json`
+   avant de garder le nouveau modèle.
+3. Redémarrer l'API. Une nouvelle empreinte de modèle est chargée : les prédictions
+   déjà enregistrées gardent leur score, mais leurs recommandations répondent 409 si
+   elles n'avaient pas été calculées.
+4. Revenir aux indicateurs de `data/processed` si besoin : `DELETE /api/admin/dataset/actif`.
 
 ## 4. Le formulaire de prédiction
 
@@ -188,7 +221,8 @@ valeurs en dur (elles viennent du modèle sauvegardé).
 3. **Durée** : `expires_in` secondes, une heure par défaut (`JWT_EXPIRE_MINUTES`). Pas de
    jeton de rafraîchissement : à l'expiration, l'API répond 401 et le frontend renvoie
    vers la connexion.
-4. **Erreurs** : 401 = jeton absent, invalide, expiré ou compte supprimé ; 403 = compte
+4. **Erreurs** : 401 = jeton absent, invalide, expiré, compte supprimé ou mot de passe
+   réinitialisé depuis la connexion ; 403 = compte
    désactivé ou route administrateur pour un étudiant ; 404 sur la prédiction d'un autre
    compte ; 422 = champs refusés ; 503 = modèle ou données absents côté serveur.
 5. **Rôles** : `etudiant` et `administrateur` seulement. L'inscription crée toujours un
@@ -213,12 +247,17 @@ pour un appel direct.
   statistiques personnelles (champ `source.type` de chaque réponse).
 - **Estimations non causales** : score, contributions SHAP et gains décrivent le modèle, pas
   l'effet réel d'un changement d'habitude. Toujours afficher les avertissements fournis.
+- **Pas de service d'email** : le lien de réinitialisation n'est écrit que dans les
+  journaux, et seulement avec `ENVIRONMENT=development`. En production, brancher un
+  envoi d'email dans `_transmettre` (`backend/app/services/reinitialisation.py`).
+- **Recalcul synchrone** : `POST /api/admin/dataset/{id}/recalcul` prend quelques secondes
+  (pipeline complet) ; un seul recalcul à la fois (409 sinon).
 - **Incohérence connue du jeu** : 1 859 lignes d'entraînement dépassent 24 h
   (étude + sommeil + téléphone) ; elles sont gardées, la saisie ne contrôle pas ce total.
 
 ## 8. Checklist de relais
 
-- [x] **Code sur `main` avec tests au vert** : 259 tests passés
+- [x] **Code sur `main` avec tests au vert** : 306 tests passés
   (`cd backend && python -m pytest`), `python -m alembic check` sans écart. Le commit et
   le push sur `main` sont faits par la Personne 1 avant la remise (aucune commande git
   n'a été lancée pendant le développement assisté).
@@ -241,3 +280,19 @@ pour un appel direct.
   `test_dashboard.py` et le parcours complet `test_parcours_complet.py`.
 - [x] **Note de passation** : ce document (`docs/PASSATION.md`), avec `docs/API.md`, le
   README (section Backend) et `docs/SYNTHESE_PARTIE1.md`.
+- [x] **Réinitialisation du mot de passe (3.1)** : `POST /api/auth/password-reset/request`
+  et `/confirm`, `POST /api/admin/users/{id}/password-reset` ; jeton haché, 30 min, usage
+  unique, lien journalisé en développement seulement ; migration `0003` ; tests
+  `test_reinitialisation.py`.
+- [x] **Mise à jour des données (3.2)** : `POST /api/admin/dataset` (validation et rapport
+  d'erreurs), `GET /api/admin/dataset[/{id}]`, `POST /api/admin/dataset/{id}/recalcul`,
+  `DELETE /api/admin/dataset/actif` ; stockage dans `data/imports/<n°>/`, trace en base
+  (migration `0004`) ; réentraînement manuel documenté ci-dessus (section 3) ; tests
+  `test_jeux_donnees.py`.
+- [x] **Profils à faible productivité (1.3)** : `GET /api/admin/profils-faibles` (dernière
+  prédiction de niveau faible et facteurs SHAP négatifs) ; tests `test_plateforme.py`.
+- [x] **Statistiques globales de la plateforme (3.1)** : `GET /api/admin/statistiques`
+  (comptes, prédictions, niveaux, activité), séparées des indicateurs Kaggle ; tests
+  `test_plateforme.py`.
+- [ ] **Écrans correspondants** (partie 2) : mot de passe oublié, administration des
+  données, profils faibles et statistiques.
