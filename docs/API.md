@@ -26,10 +26,10 @@ http://127.0.0.1:8001/docs une fois l'API lancée (voir le README, section Backe
 
 | Code | Quand | Corps |
 | --- | --- | --- |
-| 401 | Jeton absent, invalide, expiré, ou compte supprimé | `{"detail": "Authentification requise : jeton absent, invalide ou expiré."}` |
+| 401 | Jeton absent, invalide, expiré, compte supprimé, ou mot de passe réinitialisé depuis la connexion | `{"detail": "Authentification requise : jeton absent, invalide ou expiré."}` |
 | 403 | Compte désactivé, ou étudiant sur une route administrateur | `{"detail": "Ce compte est désactivé. Contacter un administrateur."}` ou `{"detail": "Accès réservé aux administrateurs."}` |
 | 404 | Ressource inconnue, ou prédiction d'un autre compte | `{"detail": "Prédiction introuvable."}` |
-| 409 | Email déjà utilisé, dernier administrateur protégé, recommandations d'une prédiction faite avec un autre modèle | `{"detail": "Un compte existe déjà avec cet email."}` |
+| 409 | Email déjà utilisé, dernier administrateur protégé, recommandations d'une prédiction faite avec un autre modèle, recalcul d'import impossible | `{"detail": "Un compte existe déjà avec cet email."}` |
 | 422 | Données refusées : un élément par champ | voir ci-dessous |
 | 503 | Modèle ou jeu préparé absent côté serveur | `{"detail": "Aucun modèle entraîné : le dossier … est vide ou absent. Lancer : …"}` |
 
@@ -54,6 +54,8 @@ envoyée n'est jamais renvoyée.
 | `POST /api/auth/register` | aucun |
 | `POST /api/auth/login` | aucun |
 | `GET /api/auth/me` | connecté |
+| `POST /api/auth/password-reset/request` | aucun |
+| `POST /api/auth/password-reset/confirm` | aucun (jeton du lien) |
 | `GET /api/users/me` | connecté |
 | `PATCH /api/users/me` | connecté |
 | `POST /api/users/me/password` | connecté |
@@ -72,7 +74,15 @@ envoyée n'est jamais renvoyée.
 | `GET /api/admin/users/{id}` | administrateur |
 | `PATCH /api/admin/users/{id}` | administrateur |
 | `DELETE /api/admin/users/{id}` | administrateur |
+| `POST /api/admin/users/{id}/password-reset` | administrateur |
 | `GET /api/admin/predictions` | administrateur |
+| `POST /api/admin/dataset` | administrateur |
+| `GET /api/admin/dataset` | administrateur |
+| `GET /api/admin/dataset/{id}` | administrateur |
+| `POST /api/admin/dataset/{id}/recalcul` | administrateur |
+| `DELETE /api/admin/dataset/actif` | administrateur |
+| `GET /api/admin/profils-faibles` | administrateur |
+| `GET /api/admin/statistiques` | administrateur |
 
 ---
 
@@ -136,6 +146,35 @@ Erreurs : 401 `{"detail": "Email ou mot de passe incorrect."}` ; 403 si le compt
 
 Compte connecté, même forme que la réponse de `register`. Sert à connaître
 le rôle après la connexion, pour afficher ou non les écrans administrateur.
+
+### Mot de passe oublié
+
+Aucun service d'email. Avec `ENVIRONMENT=development`, le lien est écrit dans les
+journaux de l'API (niveau WARNING, logger `pfa.reinitialisation`) ; dans tout autre
+environnement, il n'est écrit nulle part. Le lien a la forme
+`{FRONTEND_URL}/reinitialiser-mot-de-passe?jeton=<jeton>` : la page du frontend lit
+`jeton` dans l'adresse et appelle `confirm`.
+
+Le jeton : 256 bits aléatoires, stocké haché (SHA-256), valable 30 minutes
+(`PASSWORD_RESET_EXPIRE_MINUTES`), à usage unique. Une nouvelle demande invalide le
+lien précédent. Après la confirmation, toutes les sessions ouvertes du compte
+reçoivent 401 (le jeton de connexion porte la version du mot de passe, `mdp`).
+
+#### `POST /api/auth/password-reset/request` — aucun rôle
+
+Requête : `{"email": "alice@exemple.fr"}`. Réponse **202**, identique que le compte
+existe ou non (aucune information divulguée) :
+
+```json
+{"message": "Si un compte actif correspond à cet email, un lien de réinitialisation vient d'être envoyé. Il est valable 30 minutes et ne sert qu'une fois."}
+```
+
+#### `POST /api/auth/password-reset/confirm` — aucun rôle
+
+Requête : `{"jeton": "<jeton du lien>", "nouveau_mot_de_passe": "…"}`.
+Réponse 200 `{"message": "Mot de passe modifié. Vous pouvez vous connecter avec le nouveau mot de passe."}`.
+Erreurs : 400 `{"detail": "Lien de réinitialisation invalide, expiré ou déjà utilisé. Faire une nouvelle demande."}` ;
+422 si le nouveau mot de passe est trop court (le jeton n'est alors pas consommé).
 
 ## Profil
 
@@ -505,6 +544,10 @@ d'entraînement), la troisième l'**historique personnel**. Chaque réponse port
 un champ `source.type` (`"jeu_kaggle"` ou `"historique_personnel"`) et un
 `avertissement`. Les afficher dans des blocs séparés, sans mélanger les chiffres.
 
+Si un administrateur a importé puis recalculé un train.csv (voir *Mise à jour des
+données*), `GET /api/dashboard/indicators` renvoie `source.type = "jeu_importe"`,
+`source.import_id` et un avertissement adapté, jusqu'au retour au jeu de référence.
+
 ### `GET /api/dashboard/indicators` — connecté
 
 Indicateurs calculés une fois au démarrage sur la partie entraînement du jeu
@@ -645,9 +688,25 @@ Un compte. 404 `{"detail": "Utilisateur introuvable."}`.
 Requête (champs facultatifs) : `{"actif": false}`, `{"role": "administrateur"}`
 ou les deux. Réponse 200 : le compte modifié.
 
+### `POST /api/admin/users/{id}/password-reset` — administrateur
+
+Force la réinitialisation du mot de passe d'un compte (compte compromis, oubli
+signalé à l'administrateur). Sans corps. Effets immédiats : l'ancien mot de passe
+ne fonctionne plus et toutes les sessions du compte reçoivent 401. Un lien de
+réinitialisation valable 24 h (`PASSWORD_RESET_ADMIN_EXPIRE_MINUTES`) est créé ; il
+n'est **pas** renvoyé dans la réponse : en développement, il est écrit dans les
+journaux, à transmettre à l'utilisateur.
+
+```json
+{"message": "Mot de passe réinitialisé : l'ancien ne fonctionne plus et les sessions du compte sont fermées. Transmettre le lien de réinitialisation à l'utilisateur.", "expire_le": "2026-12-07T20:09:11Z"}
+```
+
+Erreurs : 404 compte inconnu ; 400 sur son propre compte (utiliser
+`POST /api/users/me/password`).
+
 ### `DELETE /api/admin/users/{id}` — administrateur
 
-Supprime le compte et ses prédictions. Réponse 204.
+Supprime le compte, ses prédictions et ses jetons de réinitialisation. Réponse 204.
 
 ### `GET /api/admin/predictions?page=1&taille=20&utilisateur_id=2` — administrateur
 
@@ -676,3 +735,172 @@ Les éléments sont ceux de l'historique, plus `utilisateur_id` et `utilisateur_
   "pages": 2
 }
 ```
+
+### Mise à jour des données
+
+Import d'un nouveau `train.csv` au format du jeu Kaggle. `data/raw/train.csv` n'est
+jamais modifié : chaque fichier validé va dans un dossier numéroté
+`data/imports/<n°>/` (`DATA_IMPORTS_DIR`), avec une copie de `data/raw/test.csv` et
+`sample_submission.csv` (nécessaires au pipeline). Chaque envoi, accepté ou refusé,
+est tracé (table `imports_donnees` : qui, quand, nom, taille, SHA-256, résultat).
+Le modèle de prédiction n'est **jamais** réentraîné par l'API (commande manuelle :
+voir PASSATION.md).
+
+#### `POST /api/admin/dataset` — administrateur
+
+Formulaire `multipart/form-data`, champ `fichier` (20 Mo au plus,
+`DATASET_MAX_SIZE_MB`). Vérifications :
+
+- encodage UTF-8, CSV lisible ;
+- colonnes **exactes** du train.csv Kaggle (ordre libre) : `id`, `student_id`, les
+  15 variables, `final_grade`, `productivity_score` ;
+- au moins 100 lignes ;
+- types numériques, valeurs finies, bornes de `BORNES_VALIDES` (pipeline) et
+  `final_grade` dans [0 ; 100] ;
+- `gender` dans `Female`, `Male`, `Other` ;
+- `id` entier, renseigné, unique ; `productivity_score` renseigné.
+
+Une valeur manquante dans une variable n'est qu'un avertissement (imputée par le
+pipeline). Réponse **201** si le fichier est valide, **422** sinon, avec le même
+corps. Le rapport ne contient jamais les valeurs du fichier, seulement les colonnes
+et les numéros de ligne (en-tête = ligne 1).
+
+```json
+{
+  "id": 3,
+  "cree_le": "2026-12-06T20:09:12.391Z",
+  "administrateur_id": 67,
+  "administrateur_email": "admin@exemple.fr",
+  "nom_fichier": "faux.csv",
+  "taille_octets": 27011,
+  "sha256": "9b1c…",
+  "lignes": 200,
+  "statut": "refuse",
+  "dossier": null,
+  "recalcule_le": null,
+  "actif": false,
+  "message": "Fichier refusé : 1 erreur(s), détaillées dans le rapport. Rien n'a été stocké ; corriger le fichier et le renvoyer.",
+  "rapport": {
+    "valide": false,
+    "lignes": 200,
+    "colonnes": 19,
+    "erreurs": [
+      {"code": "hors_bornes", "colonne": "sleep_hours", "message": "Valeur hors de [0 ; 24].", "nombre": 1, "lignes_exemples": [5]}
+    ],
+    "avertissements": [],
+    "colonnes_attendues": ["id", "student_id", "age", "…", "final_grade", "productivity_score"]
+  },
+  "recalcul": null
+}
+```
+
+Codes d'erreur : `fichier_vide`, `encodage`, `format`, `colonnes_manquantes`,
+`colonnes_inattendues`, `colonnes_repetees`, `lignes_insuffisantes`, `type`,
+`non_fini`, `hors_bornes`, `manquant`, `non_entier`, `categorie`, `doublon`.
+Avertissements : `valeurs_manquantes`, `lignes_identiques`, `fichier_identique`,
+`fichiers_kaggle_absents`. 413 si le fichier dépasse la taille maximale (tracé aussi).
+
+#### `GET /api/admin/dataset?page=1&taille=20` — administrateur
+
+Historique des imports, le plus récent d'abord (mêmes champs, sans `rapport` ni
+`message`), et `import_actif` : numéro de l'import qui sert les indicateurs,
+`null` pour le jeu de référence `data/processed`.
+
+#### `GET /api/admin/dataset/{id}` — administrateur
+
+Un import avec son rapport complet et son dernier recalcul. 404 s'il n'existe pas.
+
+#### `POST /api/admin/dataset/{id}/recalcul` — administrateur
+
+Relance le pipeline de préparation sur `data/imports/<n°>/` (sortie dans
+`processed/`), puis recalcule les indicateurs du tableau de bord et les sert
+depuis cet import (`actif: true`, conservé au redémarrage). Quelques secondes.
+Réponse 200 : l'import, avec
+
+```json
+"recalcul": {"statut": "reussi", "par": "admin@exemple.fr", "duree_secondes": 1.6, "dossier_prepare": "data/imports/0004/processed",
+             "dimensions": {"X_entrainement": [3200, 17], "X_validation": [800, 17], "X_test": [4000, 17]},
+             "indicateurs": {"nombre_etudiants_analyses": "…", "score_moyen_productivite": "…"}}
+```
+
+409 si l'import a été refusé, si des fichiers manquent, si le pipeline échoue
+(l'échec est tracé dans `recalcul`) ou si un recalcul est déjà en cours.
+
+#### `DELETE /api/admin/dataset/actif` — administrateur
+
+Revient aux indicateurs du jeu de référence `data/processed`. Réponse 200
+`{"import_actif": null, "message": "Indicateurs recalculés depuis data/processed."}`.
+
+### Suivi de la plateforme
+
+Ces deux routes lisent les **comptes et prédictions en base** (`source.type =
+"plateforme"`), jamais le jeu Kaggle. Les afficher à part des indicateurs du
+tableau de bord. Le niveau d'un utilisateur est celui de sa **dernière** prédiction.
+
+#### `GET /api/admin/profils-faibles?page=1&taille=20&facteurs=3` — administrateur
+
+Utilisateurs dont la dernière prédiction est de niveau faible (score < 40), du
+score le plus bas au plus haut, avec les `facteurs` (1 à 6, 3 par défaut)
+contributions SHAP les plus négatives. Les comptes inactifs restent listés
+(`actif: false`).
+
+```json
+{
+  "source": {"type": "plateforme", "description": "Comptes et prédictions enregistrés sur la plateforme (base de données)."},
+  "avertissement": "Liste fondée sur la dernière prédiction de chaque utilisateur. …",
+  "seuil_faible": 40.0,
+  "elements": [
+    {
+      "utilisateur_id": 68,
+      "utilisateur_email": "etudiant@exemple.fr",
+      "nom_complet": "Étudiant Exemple",
+      "role": "etudiant",
+      "actif": true,
+      "prediction_id": 68,
+      "cree_le": "2026-12-06T20:09:09.461Z",
+      "score": 6.71,
+      "niveau": {"code": "faible", "libelle": "Faible", "seuils": {"faible_si_inferieur_a": 40.0, "eleve_a_partir_de": 60.0}},
+      "facteurs_negatifs": [
+        {"variable": "study_hours_per_day", "libelle": "Heures d'étude par jour", "unite": "h", "valeur_saisie": 1.0,
+         "moyenne_reference": 4.0, "contribution": -18.45, "explication": "…"},
+        {"variable": "focus_score", "contribution": -11.18, "…": "…"},
+        {"variable": "sleep_hours", "contribution": -4.14, "…": "…"}
+      ],
+      "version_modele": "eeeb1939…"
+    }
+  ],
+  "total": 1, "page": 1, "taille": 20, "pages": 1
+}
+```
+
+#### `GET /api/admin/statistiques` — administrateur
+
+Performances globales de la plateforme.
+
+```json
+{
+  "source": {"type": "plateforme", "description": "…"},
+  "avertissement": "Statistiques des utilisateurs de la plateforme, distinctes des indicateurs du jeu Kaggle (/api/dashboard/indicators). …",
+  "genere_le": "2026-12-06T20:09:14Z",
+  "comptes": {"total": 3, "actifs": 3, "inactifs": 0,
+              "par_role": {"administrateur": {"total": 2, "actifs": 2, "inactifs": 0},
+                           "etudiant": {"total": 1, "actifs": 1, "inactifs": 0}}},
+  "predictions": {"total": 2, "score_moyen": 33.82, "score_le_plus_bas": 6.71, "score_le_plus_haut": 60.93,
+                  "utilisateurs_avec_prediction": 2, "moyenne_par_utilisateur": 1.0},
+  "niveaux_utilisateurs": {"base": "dernière prédiction de chaque utilisateur", "utilisateurs": 2, "score_moyen": 33.82,
+                           "seuils": {"faible_si_inferieur_a": 40.0, "eleve_a_partir_de": 60.0},
+                           "repartition": {"faible": {"nombre": 1, "pourcentage": 50.0},
+                                           "moyen": {"nombre": 0, "pourcentage": 0.0},
+                                           "eleve": {"nombre": 1, "pourcentage": 50.0}}},
+  "activite": {"7_jours": {"predictions": 2, "utilisateurs_actifs": 2, "nouveaux_comptes": 3},
+               "30_jours": {"predictions": 2, "utilisateurs_actifs": 2, "nouveaux_comptes": 3},
+               "predictions_par_jour": [{"jour": "2026-11-23", "predictions": 0}, "…", {"jour": "2026-12-06", "predictions": 2}],
+               "derniere_prediction_le": "2026-12-06T20:09:09.461Z",
+               "derniere_inscription_le": "2026-12-06T20:09:09.180Z"}
+}
+```
+
+`score_moyen` de `predictions` porte sur toutes les prédictions ; celui de
+`niveaux_utilisateurs` sur la dernière de chaque utilisateur. Les pourcentages
+valent `null` quand il n'y a aucune prédiction. `predictions_par_jour` couvre les
+14 derniers jours (UTC), du plus ancien au plus récent.
