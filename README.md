@@ -4,11 +4,15 @@ Plateforme web pour l'analyse, la prédiction et l'amélioration de la
 productivité des étudiants, avec un assistant conversationnel branché
 sur les résultats réels.
 
-Cette version fournit l'arborescence, l'API, la page d'accueil, PostgreSQL
-et Docker, ainsi que la préparation des données, l'analyse exploratoire,
-le modèle de prédiction et son explicabilité SHAP (voir « Données et
-modèle »). Le jeu de données n'est pas versionné et aucun tableau de bord
-métier n'est encore affiché.
+Cette version fournit la préparation des données, l'analyse exploratoire,
+le modèle de prédiction, son explicabilité SHAP et les recommandations
+personnalisées (voir « Données et modèle »), ainsi que l'API complète
+(comptes, prédictions, historique, tableau de bord, simulation), PostgreSQL
+et Docker. Le jeu de données n'est pas versionné ; les écrans du frontend
+restent à faire.
+
+**Reprendre le projet** : [docs/PASSATION.md](docs/PASSATION.md). Référence
+des routes pour le frontend : [docs/API.md](docs/API.md).
 
 Le dépôt se clone tel quel. Le dossier local peut s'appeler autrement
 que le nom du dépôt : tous les chemins partent de la racine du projet.
@@ -298,10 +302,12 @@ démarrer. Générer une clé :
 | `POST /api/users/me/password` | connecté | Changer son mot de passe (ancien obligatoire) |
 | `DELETE /api/users/me` | connecté | Supprimer son compte et ses prédictions |
 | `GET /api/predictions/schema` | connecté | Champs du formulaire : libellés, unités, bornes |
-| `POST /api/predictions` | connecté | Prédire un score, l'expliquer (SHAP) et l'enregistrer |
+| `POST /api/predictions` | connecté | Prédire un score, l'expliquer (SHAP), le recommander et l'enregistrer |
 | `GET /api/predictions/me` | connecté | Son historique, paginé, le plus récent d'abord |
 | `GET /api/predictions/{id}` | connecté (propriétaire) | Consulter une de ses prédictions |
 | `DELETE /api/predictions/{id}` | connecté (propriétaire) | Supprimer une de ses prédictions |
+| `GET /api/predictions/{id}/recommendations` | connecté (propriétaire) | Recommandations d'une prédiction |
+| `POST /api/recommendations/simulation` | connecté | Simulation « et si… » : nouveau score estimé, sans enregistrement |
 | `GET /api/dashboard/indicators` | connecté | Indicateurs du jeu Kaggle (pas des utilisateurs) |
 | `GET /api/dashboard/shap-global` | connecté | Importance SHAP globale du modèle |
 | `GET /api/dashboard/me` | connecté | Ses statistiques : nombre, dernier score, évolution |
@@ -399,12 +405,14 @@ python -m src.machine_learning.selection      # sélection des variables -> mode
 python -m src.machine_learning.tuning         # hyperparamètres -> models/optimisation_hyperparametres.json
 python -m src.machine_learning.model_store    # modèle final -> models/modele_final.joblib et .json
 python -m src.explainability.shap_explainer   # SHAP -> models/shap_reference.json et shap_importance_globale.json
+python -m src.recommendations.engine          # démonstration des recommandations (n'écrit rien)
 ```
 
 Les commandes sont les mêmes sous Windows. Les résultats sont commentés dans
 `notebooks/01_analyse_exploratoire.ipynb`, `notebooks/02_modelisation.ipynb` et
 `notebooks/03_explicabilite.ipynb` (à exécuter dans cet ordre, après les commandes).
-Un résumé des semaines 1 et 2 est dans [docs/SYNTHESE_S1_S2.md](docs/SYNTHESE_S1_S2.md).
+Un résumé des semaines 1 et 2 est dans [docs/SYNTHESE_S1_S2.md](docs/SYNTHESE_S1_S2.md),
+et celui de toute la partie 1 (S1 à S5) dans [docs/SYNTHESE_PARTIE1.md](docs/SYNTHESE_PARTIE1.md).
 
 ### Résultat principal
 
@@ -429,7 +437,8 @@ et les prédictions restent présentées comme des estimations.
 - Écrans administrateur ou étudiant, dont le formulaire de prédiction et le
   tableau de bord (toutes les routes nécessaires sont prêtes côté API, voir
   [docs/API.md](docs/API.md)).
-- Recommandations à partir des contributions SHAP.
 - Dialogue avec un modèle de langage.
 
-La prochaine phase est le frontend, branché sur ces routes.
+La prochaine phase est le frontend, branché sur ces routes. Pour reprendre le
+projet : [docs/PASSATION.md](docs/PASSATION.md) (ce qui est livré, comment tout
+relancer depuis un clone neuf, ce qui reste à faire).
