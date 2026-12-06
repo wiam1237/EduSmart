@@ -40,6 +40,38 @@ def test_migration_sqlite_identique_aux_modeles_et_reversible(tmp_path) -> None:
     assert not TABLES & set(inspect(create_engine(url)).get_table_names())
 
 
+def test_migration_0002_aller_retour_garde_les_predictions(tmp_path) -> None:
+    """0001 → 0002 → 0001 → 0002 : une prédiction antérieure survit, avec recommandations NULL."""
+    url = f"sqlite:///{(tmp_path / 'migration.db').as_posix()}"
+    config = _config(url)
+    moteur = create_engine(url)
+    command.upgrade(config, "0001")
+    with moteur.begin() as connexion:
+        connexion.execute(text(
+            "INSERT INTO utilisateurs (email, mot_de_passe_hash, nom_complet, role, actif) "
+            "VALUES ('ancien@exemple.fr', 'x', 'Ancien', 'etudiant', 1)"))
+        connexion.execute(text(
+            "INSERT INTO predictions (utilisateur_id, study_hours_per_day, focus_score, sleep_hours, "
+            "phone_usage_hours, stress_level, attendance_percentage, score_brut, score, score_borne, "
+            "explication, version_modele) VALUES (1, 4, 70, 7.5, 3, 4, 85, 58.5, 58.51, 0, '{}', :v)"),
+            {"v": "0" * 64})
+
+    def colonnes() -> set[str]:
+        return {c["name"] for c in inspect(create_engine(url)).get_columns("predictions")}
+
+    assert "recommandations" not in colonnes()
+    for cible, presente in (("head", True), ("0001", False), ("head", True)):
+        (command.upgrade if cible == "head" else command.downgrade)(config, cible)
+        assert ("recommandations" in colonnes()) is presente
+        with create_engine(url).connect() as connexion:
+            assert connexion.execute(text("SELECT score FROM predictions")).scalar_one() == 58.51
+    with Session(create_engine(url)) as session:
+        ancienne = session.get(Prediction, 1)
+        assert ancienne.recommandations is None
+        assert ancienne.saisie["sleep_hours"] == 7.5
+    command.check(config)
+
+
 def _base_postgres_joignable() -> bool:
     url = make_url(settings.database_url)
     if not url.drivername.startswith("postgresql"):
@@ -68,6 +100,8 @@ def test_postgres_a_jour_et_cascade() -> None:
         assert TABLES <= set(inspect(connexion).get_table_names())
         colonnes = {c["name"]: c for c in inspect(connexion).get_columns("predictions")}
         assert type(colonnes["explication"]["type"]).__name__ == "JSON"
+        assert type(colonnes["recommandations"]["type"]).__name__ == "JSON"
+        assert colonnes["recommandations"]["nullable"] is True
 
     with moteur.connect() as connexion:
         transaction = connexion.begin()

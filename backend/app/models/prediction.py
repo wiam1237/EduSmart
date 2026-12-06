@@ -30,7 +30,7 @@ VARIABLES_SAISIES = (
 
 
 class Prediction(Base):
-    """Une prédiction : saisie, score brut et affiché, explication SHAP et version du modèle."""
+    """Une prédiction : saisie, score brut et affiché, explication SHAP, recommandations et version du modèle."""
 
     __tablename__ = "predictions"
 
@@ -55,6 +55,9 @@ class Prediction(Base):
     score_borne: Mapped[bool] = mapped_column(Boolean, default=False)
     # JSON générique (pas JSONB) : même type sur PostgreSQL et sur SQLite pour les tests.
     explication: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Sortie du moteur de recommandations (migration 0002). NULL pour les prédictions
+    # enregistrées avant : elles restent lisibles, les recommandations sont alors recalculées.
+    recommandations: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Empreinte SHA-256 de models/modele_final.json au moment de la prédiction.
     version_modele: Mapped[str] = mapped_column(String(64))
 
