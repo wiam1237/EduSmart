@@ -1,4 +1,4 @@
-"""Inscription, connexion (OAuth2 « password », jeton JWT) et compte connecté."""
+"""Inscription, connexion (OAuth2 « password », jeton JWT), compte connecté et mot de passe oublié."""
 
 from __future__ import annotations
 
@@ -10,9 +10,16 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import MESSAGE_COMPTE_DESACTIVE, SessionDep, UtilisateurActif
 from app.core.roles import UserRole
-from app.core.security import creer_jeton_acces
-from app.schemas.utilisateur import InscriptionEntree, Jeton, UtilisateurSortie
-from app.services import comptes
+from app.core.security import creer_jeton_acces, version_mot_de_passe
+from app.schemas.utilisateur import (
+    ConfirmationReinitialisation,
+    DemandeReinitialisation,
+    InscriptionEntree,
+    Jeton,
+    Message,
+    UtilisateurSortie,
+)
+from app.services import comptes, reinitialisation
 
 logger = logging.getLogger("pfa.auth")
 
@@ -51,10 +58,31 @@ def connecter(formulaire: Annotated[OAuth2PasswordRequestForm, Depends()], db: S
         )
     if not utilisateur.actif:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MESSAGE_COMPTE_DESACTIVE)
-    jeton, duree = creer_jeton_acces(utilisateur.id)
+    jeton, duree = creer_jeton_acces(
+        utilisateur.id, version_mdp=version_mot_de_passe(utilisateur.mot_de_passe_modifie_le)
+    )
     return Jeton(access_token=jeton, expires_in=duree)
 
 
 @router.get("/me", response_model=UtilisateurSortie, summary="Compte connecté")
 def moi(utilisateur: UtilisateurActif) -> UtilisateurSortie:
     return UtilisateurSortie.model_validate(utilisateur)
+
+
+@router.post(
+    "/password-reset/request",
+    response_model=Message,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Mot de passe oublié : demander un lien",
+)
+def demander_reinitialisation(demande: DemandeReinitialisation, db: SessionDep) -> Message:
+    """Même réponse que l'email corresponde à un compte ou non. Aucun email n'est envoyé :
+    en développement, le lien est écrit dans les journaux de l'API."""
+    return Message(message=reinitialisation.demander(db, demande.email))
+
+
+@router.post("/password-reset/confirm", response_model=Message, summary="Mot de passe oublié : choisir le nouveau")
+def confirmer_reinitialisation(confirmation: ConfirmationReinitialisation, db: SessionDep) -> Message:
+    """400 si le jeton est inconnu, expiré ou déjà utilisé. Les sessions ouvertes sont fermées."""
+    reinitialisation.confirmer(db, confirmation.jeton, confirmation.nouveau_mot_de_passe)
+    return Message(message=reinitialisation.MESSAGE_CONFIRME)

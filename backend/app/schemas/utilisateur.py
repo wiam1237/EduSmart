@@ -129,3 +129,40 @@ class Jeton(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int = Field(description="Durée de validité en secondes.")
+
+
+# --- Réinitialisation du mot de passe ------------------------------------------------------
+
+
+class DemandeReinitialisation(BaseModel):
+    """Demande de lien de réinitialisation. La réponse ne dit pas si le compte existe."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def _minuscules(cls, email: str) -> str:
+        return email.strip().lower()
+
+
+class ConfirmationReinitialisation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    jeton: str = Field(repr=False, min_length=1, max_length=200, description="Jeton reçu dans le lien.")
+    nouveau_mot_de_passe: str = Field(repr=False, description=f"Au moins {LONGUEUR_MIN_MOT_DE_PASSE} caractères.")
+
+    @field_validator("nouveau_mot_de_passe")
+    @classmethod
+    def valider_mot_de_passe(cls, valeur: str) -> str:
+        return _valider_mot_de_passe(valeur)
+
+
+class Message(BaseModel):
+    message: str
+
+
+class ReinitialisationForcee(BaseModel):
+    message: str
+    expire_le: datetime = Field(description="Fin de validité du lien de réinitialisation.")
