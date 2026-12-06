@@ -19,6 +19,7 @@ que le frontend (partie 2) consomme.
 | S3 | Base PostgreSQL (migrations Alembic), comptes, JWT, deux rôles, administration | Mots de passe argon2, jamais renvoyés ; dernier administrateur protégé |
 | S4 | API métier : modèle chargé au démarrage, prédiction expliquée et enregistrée, historique, tableau de bord | Routes de prédiction, d'historique et de tableau de bord ; indicateurs Kaggle et statistiques personnelles séparés ; image Docker sans shap ni xgboost |
 | S5 | Moteur de recommandations, simulation « et si… », tests de bout en bout, passation | Au plus 3 conseils par règle, gains exacts, plages saines ; parcours complet testé |
+| S5 (fin) | Exigences backend restantes du cahier des charges | Mot de passe oublié et réinitialisation forcée ; import d'un train.csv validé et tracé ; profils à faible productivité ; statistiques de la plateforme |
 
 ## Choix principaux et justification
 
@@ -34,7 +35,16 @@ que le frontend (partie 2) consomme.
 - **Séparation des sources** : le jeu Kaggle sert à entraîner et à décrire ; les saisies des
   utilisateurs sont stockées à part, et chaque réponse du tableau de bord dit sa source.
 - **Sécurité** : jetons JWT, rôles vérifiés côté serveur, aucune valeur refusée renvoyée
-  dans les erreurs, clé d'exemple refusée hors développement.
+  dans les erreurs, clé d'exemple refusée hors développement. Lien de réinitialisation
+  à usage unique, valable 30 minutes, stocké haché ; une réinitialisation ferme les
+  sessions ouvertes.
+- **Données de référence intouchables** : un train.csv importé par l'administrateur est
+  vérifié (colonnes, types, bornes), puis stocké à part dans `data/imports/<n°>/`.
+  `data/raw/` ne change jamais, et chaque import est tracé. Le modèle n'est réentraîné
+  qu'à la main, après relecture des métriques.
+- **Deux types de statistiques** : celles de la plateforme (comptes, prédictions,
+  profils faibles) sont calculées en base et marquées `plateforme`. Elles ne sont jamais
+  mélangées aux indicateurs du jeu Kaggle.
 
 ## Exemple de bout en bout
 
@@ -52,10 +62,11 @@ présence 85 %.
 
 ## Qualité et vérification
 
-- 259 tests automatisés (`cd backend && python -m pytest`). Ils couvrent :
+- 306 tests automatisés (`cd backend && python -m pytest`). Ils couvrent :
   - le pipeline, les modèles et SHAP ;
   - les recommandations (plages saines vérifiées sur 2 000 saisies aléatoires) ;
-  - l'API ;
+  - l'API, dont la réinitialisation du mot de passe, l'import de données et les
+    statistiques de la plateforme ;
   - les migrations, sur SQLite et sur PostgreSQL ;
   - un parcours complet, de l'inscription à la suppression du compte.
 - Parcours vérifié à la main sur le vrai PostgreSQL et dans le conteneur Docker.
