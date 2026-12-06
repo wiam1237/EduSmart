@@ -297,6 +297,8 @@ démarrer. Générer une clé :
 | `POST /api/auth/register` | aucun | Créer un compte étudiant |
 | `POST /api/auth/login` | aucun | Obtenir un jeton (formulaire OAuth2 : `username` = email) |
 | `GET /api/auth/me` | connecté | Compte connecté |
+| `POST /api/auth/password-reset/request` | aucun | Mot de passe oublié : lien (journaux en développement), réponse identique que l'email existe ou non |
+| `POST /api/auth/password-reset/confirm` | aucun | Choisir le nouveau mot de passe avec le jeton du lien |
 | `GET /api/users/me` | connecté | Consulter son profil |
 | `PATCH /api/users/me` | connecté | Modifier son nom complet |
 | `POST /api/users/me/password` | connecté | Changer son mot de passe (ancien obligatoire) |
@@ -314,8 +316,16 @@ démarrer. Générer une clé :
 | `GET /api/admin/users` | administrateur | Lister les comptes (pagination, filtre par rôle) |
 | `GET /api/admin/users/{id}` | administrateur | Consulter un compte |
 | `PATCH /api/admin/users/{id}` | administrateur | Activer / désactiver, changer le rôle |
+| `POST /api/admin/users/{id}/password-reset` | administrateur | Forcer la réinitialisation du mot de passe d'un compte |
 | `DELETE /api/admin/users/{id}` | administrateur | Supprimer un compte et ses prédictions |
 | `GET /api/admin/predictions` | administrateur | Prédictions de tous les comptes (filtre `utilisateur_id`) |
+| `POST /api/admin/dataset` | administrateur | Importer un train.csv : validé, tracé, stocké dans `data/imports/<n°>/` |
+| `GET /api/admin/dataset` | administrateur | Historique des imports (qui, quand, résultat) |
+| `GET /api/admin/dataset/{id}` | administrateur | Un import et son rapport de validation |
+| `POST /api/admin/dataset/{id}/recalcul` | administrateur | Relancer le pipeline et les indicateurs sur un import |
+| `DELETE /api/admin/dataset/actif` | administrateur | Revenir aux indicateurs de `data/processed` |
+| `GET /api/admin/profils-faibles` | administrateur | Utilisateurs de niveau faible et leurs facteurs SHAP négatifs |
+| `GET /api/admin/statistiques` | administrateur | Statistiques de la plateforme (comptes, prédictions, niveaux, activité) |
 
 « Connecté » : étudiant ou administrateur avec un compte actif. Sans jeton
 valide : 401 ; compte désactivé ou rôle insuffisant : 403. Le dernier
