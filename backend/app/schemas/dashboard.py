@@ -16,8 +16,14 @@ class SourceKaggle(BaseModel):
     lignes: int
 
 
-class SourceKaggleIndicateurs(SourceKaggle):
+class SourceKaggleIndicateurs(BaseModel):
+    """``jeu_kaggle`` (data/processed) ou ``jeu_importe`` (train.csv importé puis recalculé par un administrateur)."""
+
+    type: Literal["jeu_kaggle", "jeu_importe"]
+    description: str
+    lignes: int
     unites: str
+    import_id: int | None = Field(None, description="Numéro de l'import si type = jeu_importe.")
 
 
 class IndicateursKaggle(BaseModel):
