@@ -1,6 +1,7 @@
 """Dépendances FastAPI : session de base de données, utilisateur connecté et contrôle des rôles.
 
-- ``get_current_user`` : utilisateur du jeton (401 si jeton absent, invalide ou expiré) ;
+- ``get_current_user`` : utilisateur du jeton (401 si jeton absent, invalide, expiré ou émis
+  avant la dernière réinitialisation du mot de passe, d'après le claim ``mdp``) ;
 - ``get_current_active_user`` : idem, et refuse un compte désactivé (403) ;
 - ``require_admin`` : idem, et réservé aux administrateurs (403 pour un étudiant).
 """
@@ -14,7 +15,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.core.roles import UserRole
-from app.core.security import JetonInvalide, lire_jeton_acces
+from app.core.security import JetonInvalide, lire_jeton_acces_complet, version_mot_de_passe
 from app.database.session import get_db
 from app.models.utilisateur import Utilisateur
 
@@ -41,11 +42,13 @@ def get_current_user(db: SessionDep, jeton: Annotated[str | None, Depends(oauth2
     if not jeton:
         raise _non_authentifie()
     try:
-        identifiant = lire_jeton_acces(jeton)
+        identifiant, version = lire_jeton_acces_complet(jeton)
     except JetonInvalide:
         raise _non_authentifie() from None
     utilisateur = db.get(Utilisateur, identifiant)
     if utilisateur is None:  # compte supprimé depuis l'émission du jeton
+        raise _non_authentifie()
+    if version != version_mot_de_passe(utilisateur.mot_de_passe_modifie_le):  # session antérieure à une réinitialisation
         raise _non_authentifie()
     return utilisateur
 

@@ -48,11 +48,14 @@ def creer_jeton_acces(
     configuration: Settings | None = None,
     duree: timedelta | None = None,
     maintenant: datetime | None = None,
+    version_mdp: int = 0,
 ) -> tuple[str, int]:
     """Jeton signé pour l'utilisateur ; renvoie (jeton, durée de validité en secondes).
 
     Le jeton ne contient que l'identifiant : le rôle et l'état du compte sont relus en
     base à chaque requête, un changement de rôle ou une désactivation s'applique donc aussitôt.
+    ``version_mdp`` (claim ``mdp``) : version du mot de passe à l'émission ; après une
+    réinitialisation, elle ne correspond plus et le jeton est refusé.
     """
     conf = configuration or settings
     duree = duree if duree is not None else timedelta(minutes=conf.jwt_expire_minutes)
@@ -62,13 +65,31 @@ def creer_jeton_acces(
         "type": TYPE_JETON_ACCES,
         "iat": emis,
         "exp": emis + duree,
+        "mdp": version_mdp,
     }
     jeton = jwt.encode(charge, conf.jwt_secret_key, algorithm=conf.jwt_algorithm)
     return jeton, int(duree.total_seconds())
 
 
+def version_mot_de_passe(modifie_le: datetime | None) -> int:
+    """Version du mot de passe portée par le jeton : date de la dernière réinitialisation en µs, 0 sinon.
+
+    Une date sans fuseau (SQLite) est lue en UTC.
+    """
+    if modifie_le is None:
+        return 0
+    if modifie_le.tzinfo is None:
+        modifie_le = modifie_le.replace(tzinfo=timezone.utc)
+    return int(modifie_le.timestamp() * 1_000_000)
+
+
 def lire_jeton_acces(jeton: str, configuration: Settings | None = None) -> int:
     """Identifiant de l'utilisateur d'un jeton valide. Lève ``JetonInvalide`` sinon."""
+    return lire_jeton_acces_complet(jeton, configuration)[0]
+
+
+def lire_jeton_acces_complet(jeton: str, configuration: Settings | None = None) -> tuple[int, int]:
+    """Identifiant de l'utilisateur et version du mot de passe (claim ``mdp``, 0 si absent)."""
     conf = configuration or settings
     try:
         charge = jwt.decode(
@@ -82,6 +103,6 @@ def lire_jeton_acces(jeton: str, configuration: Settings | None = None) -> int:
     if charge.get("type") != TYPE_JETON_ACCES:
         raise JetonInvalide("type de jeton inattendu")
     try:
-        return int(charge["sub"])
+        return int(charge["sub"]), int(charge.get("mdp", 0))
     except (TypeError, ValueError) as exc:
-        raise JetonInvalide("sujet invalide") from exc
+        raise JetonInvalide("sujet ou version invalide") from exc
