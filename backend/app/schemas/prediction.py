@@ -85,6 +85,39 @@ class Explication(BaseModel):
     avertissement: str
 
 
+class Recommandation(BaseModel):
+    """Une recommandation : règle déclenchée, facteur, cible saine et gain estimé par le modèle."""
+
+    regle: str = Field(description="Identifiant de la règle (src/recommendations/engine.py).")
+    variable: str
+    libelle: str
+    unite: str
+    valeur_actuelle: float
+    valeur_cible: float = Field(description="Objectif dans la plage saine, atteint par un pas réaliste.")
+    ecart: float
+    contribution_shap_actuelle: float | None
+    raison: str
+    gain_estime: float = Field(description="Coefficient du modèle × écart, en points de score (exact, modèle linéaire).")
+    priorite: Literal["haute", "moyenne", "basse"]
+    titre: str
+    conseil: str
+    mention: str
+
+
+class Recommandations(BaseModel):
+    """Au plus trois recommandations triées par gain décroissant, et le score simulé si toutes sont appliquées."""
+
+    recommandations: list[Recommandation]
+    score_actuel: float
+    score_simule: float = Field(description="Score estimé si toutes les recommandations sont appliquées, borné à [0 ; 100].")
+    gain_total_estime: float
+    score_brut_actuel: float
+    score_brut_simule: float
+    heures_recommandees: float = Field(description="Étude + sommeil + téléphone après les recommandations (≤ 24 h).")
+    message: str
+    avertissement: str
+
+
 class PredictionResume(BaseModel):
     """Élément d'historique (sans l'explication détaillée)."""
 
@@ -102,6 +135,9 @@ class PredictionSortie(PredictionResume):
 
     score_brut: float = Field(description="Sortie du modèle avant bornage.")
     explication: Explication
+    recommandations: Recommandations | None = Field(
+        None, description="Null pour une prédiction enregistrée avant les recommandations (voir /recommendations)."
+    )
     avertissement: str
 
 
