@@ -21,7 +21,7 @@ from app.core.security import hacher_mot_de_passe
 from app.models import Prediction, Utilisateur
 
 BACKEND = Path(__file__).resolve().parents[1]
-TABLES = {"utilisateurs", "predictions"}
+TABLES = {"utilisateurs", "predictions", "jetons_reinitialisation", "imports_donnees"}
 
 
 def _config(url: str) -> Config:
@@ -72,6 +72,31 @@ def test_migration_0002_aller_retour_garde_les_predictions(tmp_path) -> None:
     command.check(config)
 
 
+def test_migration_0003_aller_retour_garde_les_comptes(tmp_path) -> None:
+    """0002 → 0003 → 0002 → 0003 : un compte antérieur survit, sans date de modification du mot de passe."""
+    url = f"sqlite:///{(tmp_path / 'migration.db').as_posix()}"
+    config = _config(url)
+    command.upgrade(config, "0002")
+    with create_engine(url).begin() as connexion:
+        connexion.execute(text(
+            "INSERT INTO utilisateurs (email, mot_de_passe_hash, nom_complet, role, actif) "
+            "VALUES ('ancien@exemple.fr', 'x', 'Ancien', 'etudiant', 1)"))
+
+    def etat() -> tuple[bool, bool]:
+        inspecteur = inspect(create_engine(url))
+        colonnes = {c["name"] for c in inspecteur.get_columns("utilisateurs")}
+        return "mot_de_passe_modifie_le" in colonnes, "jetons_reinitialisation" in inspecteur.get_table_names()
+
+    assert etat() == (False, False)
+    for cible, present in (("head", True), ("0002", False), ("head", True)):
+        (command.upgrade if cible == "head" else command.downgrade)(config, cible)
+        assert etat() == (present, present)
+    with Session(create_engine(url)) as session:
+        ancien = session.get(Utilisateur, 1)
+        assert ancien.email == "ancien@exemple.fr" and ancien.mot_de_passe_modifie_le is None
+    command.check(config)
+
+
 def _base_postgres_joignable() -> bool:
     url = make_url(settings.database_url)
     if not url.drivername.startswith("postgresql"):
@@ -102,6 +127,9 @@ def test_postgres_a_jour_et_cascade() -> None:
         assert type(colonnes["explication"]["type"]).__name__ == "JSON"
         assert type(colonnes["recommandations"]["type"]).__name__ == "JSON"
         assert colonnes["recommandations"]["nullable"] is True
+        jetons = {c["name"] for c in inspect(connexion).get_columns("jetons_reinitialisation")}
+        assert {"jeton_hash", "expire_le", "utilise_le", "origine"} <= jetons
+        assert "mot_de_passe_modifie_le" in {c["name"] for c in inspect(connexion).get_columns("utilisateurs")}
 
     with moteur.connect() as connexion:
         transaction = connexion.begin()
