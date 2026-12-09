@@ -17,27 +17,26 @@ exemples JSON réels, est dans [API.md](API.md).
 | API | Comptes et rôles (JWT), réinitialisation du mot de passe, prédiction expliquée et enregistrée, recommandations, simulation « et si… », historique, tableau de bord, administration (comptes, import de données, profils faibles, statistiques de la plateforme) | `backend/app/`, migrations `backend/alembic/` (0001 à 0004) |
 | Tests | 306 tests, dont un parcours complet de l'étudiant | `backend/tests/` |
 
-Le frontend actuel ne fait qu'afficher l'état de l'API (`frontend/src/pages/HomePage.jsx`).
+Le frontend (`frontend/src/`) couvre la connexion, le profil, la prédiction, l'historique, le tableau de bord, l'assistant et l'administration.
 
-## 2. Ce qui reste à faire (partie 2, S6 à S10)
+## 2. Écrans livrés (partie 2, S6 à S10)
 
-1. **Connexion et profil** : inscription, connexion, déconnexion, profil (nom, mot de
-   passe, suppression du compte), « mot de passe oublié » (formulaire email, puis page
-   `/reinitialiser-mot-de-passe?jeton=…` qui appelle `POST /api/auth/password-reset/confirm`) ;
-   écrans administrateur selon le rôle (`GET /api/auth/me` donne `role`) : comptes
-   (dont la réinitialisation forcée), import d'un train.csv avec affichage du rapport
-   d'erreurs, profils à faible productivité, statistiques de la plateforme.
-2. **Formulaire et résultat** : formulaire construit depuis `GET /api/predictions/schema`,
-   affichage du score, du niveau et de l'avertissement, contributions SHAP (barres ou
-   cascade) et historique (`/api/predictions/me`, détail, suppression).
-3. **Tableau de bord et recommandations** : indicateurs Kaggle et SHAP global d'un côté,
-   statistiques personnelles et courbe d'évolution de l'autre ; cartes de
-   recommandations et curseurs « et si… » (`POST /api/recommendations/simulation`).
-4. **Assistant intelligent** : emplacement prêt (`backend/app/services/assistant/`,
-   règles d'ancrage dans `GROUNDING_RULES`) ; il doit répondre à partir des résultats
-   stockés (prédiction, SHAP, recommandations, indicateurs) et dire quand une donnée manque.
-5. **Tests et déploiement** : tests du frontend, recette du parcours complet, image et
-   configuration de production (clé JWT réelle, `ENVIRONMENT` différent de `development`).
+1. **Connexion et profil** : `/connexion`, `/inscription`, `/mot-de-passe-oublie`,
+   `/reinitialiser-mot-de-passe?jeton=…`, `/profil`. Administration si
+   `role` vaut `administrateur` : `/admin`, `/admin/donnees`, `/admin/profils-faibles`,
+   `/admin/statistiques`, `/admin/predictions`.
+2. **Formulaire et résultat** : `/predire` construit depuis `GET /api/predictions/schema` ;
+   `/predictions/{id}` affiche le score, le niveau, l'avertissement et les barres SHAP ;
+   `/historique` liste et supprime.
+3. **Tableau de bord et recommandations** : `/tableau-de-bord` sépare les indicateurs
+   du jeu, le SHAP global et les statistiques personnelles (courbe) ; les cartes et
+   les curseurs « et si… » sont sur la page de la prédiction.
+4. **Assistant** : `POST /api/assistant/questions` et la page `/assistant`. La réponse
+   ne cite que des résultats stockés et le dit quand une donnée manque
+   (`backend/tests/test_assistant.py`).
+5. **Tests et déploiement** : `npm test` dans `frontend/` ; image de production
+   `frontend/Dockerfile.prod` et `docker compose -f docker-compose.prod.yml`
+   (`ENVIRONMENT=production`, clé JWT réelle).
 
 ## 3. Tout relancer depuis un clone neuf
 
@@ -294,5 +293,6 @@ pour un appel direct.
 - [x] **Statistiques globales de la plateforme (3.1)** : `GET /api/admin/statistiques`
   (comptes, prédictions, niveaux, activité), séparées des indicateurs Kaggle ; tests
   `test_plateforme.py`.
-- [ ] **Écrans correspondants** (partie 2) : mot de passe oublié, administration des
-  données, profils faibles et statistiques.
+- [x] **Écrans correspondants** (partie 2) : connexion, mot de passe oublié, profil,
+  prédiction, historique, tableau de bord, recommandations, assistant et administration
+  (`frontend/src/pages/`).

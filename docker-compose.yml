@@ -78,6 +78,8 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: pfa-frontend
+    # sh, pas l'exécutable : le volume ./frontend masque le chmod de l'image.
+    entrypoint: ["sh", "./docker-entrypoint.sh"]
     restart: unless-stopped
     environment:
       PROXY_TARGET: http://backend:8000

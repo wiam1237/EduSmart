@@ -15,8 +15,8 @@ personnalisées (moteur de règles, enregistrement avec la prédiction, simulati
 « et si… ») et la note de passation (`docs/PASSATION.md`). La partie 6 a complété
 les exigences backend restantes : réinitialisation du mot de passe (3.1), mise à
 jour des données par l'administrateur (3.2), profils à faible productivité (1.3)
-et statistiques globales de la plateforme (3.1). L'assistant et les écrans
-restent à faire.
+et statistiques globales de la plateforme (3.1). L'assistant répond à partir des
+résultats stockés (`POST /api/assistant/questions`) et les écrans React les affichent.
 
 Statuts utilisés :
 
@@ -36,16 +36,16 @@ comme un suivi longitudinal.
 | --- | --- | --- | --- | --- |
 | Collecter et gérer les données étudiants | Data | `src/data_processing/pipeline.py`, `backend/app/services/jeux_donnees.py` | Les trois CSV sont lus depuis `data/raw` ; les jeux préparés sont écrits dans `data/processed` ; un train.csv importé par l'administrateur est validé et stocké dans `data/imports/<n°>/` | Prêt (`POST /api/admin/dataset`, `backend/tests/test_jeux_donnees.py`) |
 | Analyser habitudes et comportements | Data Science | `notebooks/01_analyse_exploratoire.ipynb`, `src/exploratory_analysis/indicators.py` | Les analyses listées plus bas s'appuient sur les colonnes réellement présentes | Prêt |
-| Prédire un score de productivité | Machine Learning | `src/machine_learning/model_store.py`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Prêt côté API (`POST /api/predictions`, `backend/app/services/prediction.py`, `backend/tests/test_predictions.py`) ; formulaire React préparé |
+| Prédire un score de productivité | Machine Learning | `src/machine_learning/model_store.py`, `models/` | Une prédiction individuelle consomme le modèle sauvegardé et un formulaire | Prêt (`POST /api/predictions`, formulaire `frontend/src/pages/PredictionPages.jsx`) |
 | Identifier les facteurs d'influence | Data Science, explicabilité | `src/exploratory_analysis/indicators.py`, `src/explainability/shap_explainer.py` | Les facteurs affichés proviennent du calcul, pas d'une liste figée | Prêt pour les facteurs associés (corrélations) et l'importance SHAP du modèle |
-| Expliquer avec SHAP | Explicabilité | `src/explainability/shap_explainer.py`, `notebooks/03_explicabilite.ipynb`, `models/` | Importance globale et contribution d'une prédiction individuelle | Prêt côté API (`GET /api/dashboard/shap-global` ; explication renvoyée et enregistrée par `POST /api/predictions`) ; affichage préparé |
-| Recommandations personnalisées | Recommandations | `src/recommendations/engine.py`, `backend/app/services/prediction.py`, `POST /api/predictions`, `GET /api/predictions/{id}/recommendations`, `POST /api/recommendations/simulation` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant (`regle`, `variable`, contribution SHAP, gain = coefficient × écart) ; cibles dans des plages saines (`backend/tests/test_recommendations_engine.py`, `test_recommandations_api.py`, `test_parcours_complet.py`) | Prêt côté API ; affichage à faire |
-| Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, `backend/app/services/indicateurs.py`, `backend/app/api/routes/dashboard.py`, futures pages React | Chaque indicateur affiché a une source calculée ; indicateurs Kaggle et statistiques personnelles dans des réponses séparées, chacune avec sa `source` (`backend/tests/test_dashboard.py`) | Prêt côté API (`/api/dashboard/indicators`, `/shap-global`, `/me`) ; pages React préparées |
-| Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/` | Aucune statistique n'est produite si elle n'est pas stockée | Préparé |
-| Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`) | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt côté API : comptes (`/api/admin/users`), données (`/api/admin/dataset`), suivi (`/api/admin/profils-faibles`, `/api/admin/statistiques`) ; écrans à faire |
+| Expliquer avec SHAP | Explicabilité | `src/explainability/shap_explainer.py`, `notebooks/03_explicabilite.ipynb`, `models/` | Importance globale et contribution d'une prédiction individuelle | Prêt (`GET /api/dashboard/shap-global`, barres dans `frontend/src/components/Barres.jsx`) |
+| Recommandations personnalisées | Recommandations | `src/recommendations/engine.py`, `backend/app/services/prediction.py`, `POST /api/predictions`, `GET /api/predictions/{id}/recommendations`, `POST /api/recommendations/simulation` | Chaque conseil est lié à une règle et aux facteurs de l'étudiant (`regle`, `variable`, contribution SHAP, gain = coefficient × écart) ; cibles dans des plages saines (`backend/tests/test_recommendations_engine.py`, `test_recommandations_api.py`, `test_parcours_complet.py`) | Prêt (cartes et curseurs dans `frontend/src/pages/PredictionPages.jsx`) |
+| Tableaux de bord interactifs | Data Science, frontend | `src/exploratory_analysis/indicators.py`, `backend/app/services/indicateurs.py`, `backend/app/api/routes/dashboard.py`, `frontend/src/pages/TableauPage.jsx` | Chaque indicateur affiché a une source calculée ; indicateurs Kaggle et statistiques personnelles dans des réponses séparées, chacune avec sa `source` (`backend/tests/test_dashboard.py`) | Prêt |
+| Assistant ancré sur les résultats réels | Assistant | `backend/app/services/assistant/`, `POST /api/assistant/questions`, `frontend/src/pages/AssistantPage.jsx` | Aucune statistique n'est produite si elle n'est pas stockée (`backend/tests/test_assistant.py`) | Prêt |
+| Administration des utilisateurs, des données et du suivi | Administration | `backend/app/api/routes/admin.py`, `require_admin` (`backend/app/api/deps.py`), `frontend/src/pages/AdminPage.jsx` | Un compte administrateur gère les comptes et le jeu ; un étudiant ne le peut pas (403) | Prêt |
 | Deux rôles seulement | Authentification | `backend/app/core/roles.py`, colonne `role` de `utilisateurs` | L'énumération contient uniquement `administrateur` et `etudiant` ; un autre rôle est refusé (422) | Prêt |
 | Comptes et authentification | Authentification | `backend/app/api/routes/auth.py`, `backend/app/core/security.py`, `backend/app/services/comptes.py` | Inscription étudiant, connexion JWT, mot de passe haché argon2, jamais renvoyé (`backend/tests/test_auth.py`, `test_profil.py`) | Prêt |
-| Réinitialisation du mot de passe (3.1) | Authentification | `backend/app/services/reinitialisation.py`, `backend/app/models/jeton_reinitialisation.py` (migration `0003`), `POST /api/auth/password-reset/request` et `/confirm`, `POST /api/admin/users/{id}/password-reset` | Jeton aléatoire stocké haché (SHA-256), 30 min, usage unique ; réponse identique que l'email existe ou non ; sans service d'email, lien journalisé en développement seulement ; sessions ouvertes fermées après réinitialisation ; réinitialisation forcée par l'administrateur (`backend/tests/test_reinitialisation.py`) | Prêt côté API ; écrans à faire |
+| Réinitialisation du mot de passe (3.1) | Authentification | `backend/app/services/reinitialisation.py`, `backend/app/models/jeton_reinitialisation.py` (migration `0003`), `POST /api/auth/password-reset/request` et `/confirm`, `POST /api/admin/users/{id}/password-reset`, pages `/mot-de-passe-oublie` et `/reinitialiser-mot-de-passe` | Jeton aléatoire stocké haché (SHA-256), 30 min, usage unique ; réponse identique que l'email existe ou non ; sans service d'email, lien journalisé en développement seulement ; sessions ouvertes fermées après réinitialisation ; réinitialisation forcée par l'administrateur (`backend/tests/test_reinitialisation.py`) | Prêt |
 
 ## Module Data
 
@@ -105,7 +105,7 @@ Les résultats sont commentés dans `notebooks/02_modelisation.ipynb`.
 | Optimisation des hyperparamètres | `src/machine_learning/tuning.py`, résultat dans `models/optimisation_hyperparametres.json` | Grille ou recherche documentée, sans fuite du jeu d'évaluation | Prêt |
 | MAE, MSE, RMSE, R² | `src/evaluation/metrics.py` (`EVALUATION_METRICS`) | Les quatre métriques sont produites pour chaque candidat | Prêt |
 | Sauvegarde et chargement du meilleur modèle | `src/machine_learning/model_store.py`, `models/modele_final.joblib`, `models/modele_final.json` | Le fichier rechargé redonne la même prédiction sur un exemple connu (`backend/tests/test_model_store.py`) | Prêt |
-| Prédiction individuelle par formulaire | `predire_un_etudiant` dans `model_store.py`, `POST /api/predictions`, `GET /api/predictions/schema`, future page étudiant | Le formulaire reprend les variables attendues par le modèle sauvegardé ; une saisie refusée donne un message par champ (422) | Prêt côté API ; page à faire |
+| Prédiction individuelle par formulaire | `predire_un_etudiant` dans `model_store.py`, `POST /api/predictions`, `GET /api/predictions/schema`, `frontend/src/pages/PredictionPages.jsx` | Le formulaire reprend les variables attendues par le modèle sauvegardé ; une saisie refusée donne un message par champ (422) | Prêt |
 
 Tests : `test_training.py`, `test_selection.py`, `test_tuning.py`,
 `test_metrics.py` et `test_model_store.py` dans `backend/tests/`.
@@ -120,19 +120,19 @@ Ce résultat ne se transposerait pas tel quel à des données réelles.
 
 | Exigence | Composants | Validation prévue | Statut |
 | --- | --- | --- | --- |
-| Variables les plus influentes globalement | `src/explainability/`, `GET /api/dashboard/shap-global` | Le graphique SHAP correspond au modèle sauvegardé | Prêt côté API (même empreinte de modèle vérifiée au démarrage) ; graphique à faire |
-| Facteurs d'une prédiction individuelle | `src/explainability/`, `POST /api/predictions` | Les contributions concernent la saisie de cet étudiant | Prêt côté API (contributions triées, additivité testée) ; affichage à faire |
-| Explications compréhensibles | `src/explainability/`, assistant | Le texte reprend les contributions calculées | Préparé |
+| Variables les plus influentes globalement | `src/explainability/`, `GET /api/dashboard/shap-global`, `frontend/src/components/Barres.jsx` | Le graphique SHAP correspond au modèle sauvegardé | Prêt |
+| Facteurs d'une prédiction individuelle | `src/explainability/`, `POST /api/predictions`, `frontend/src/pages/PredictionPages.jsx` | Les contributions concernent la saisie de cet étudiant | Prêt |
+| Explications compréhensibles | `backend/app/services/assistant/reponse.py` | Le texte reprend les contributions calculées | Prêt |
 | Recommandations par règles et facteurs du modèle | `src/recommendations/engine.py` (`REGLES`) | Chaque conseil cite la règle et le facteur qui l'ont déclenché | Prêt (au plus 3, triées par gain estimé) |
 | Conseils adaptés à l'étudiant | `src/recommendations/engine.py` | Deux saisies différentes peuvent produire des conseils différents | Prêt (aucun conseil hors plage saine ; message positif si rien n'est à améliorer) |
-| Questions sur la productivité | `CAPABILITIES` | La réponse s'appuie sur un extrait de données disponibles | Préparé |
-| Expliquer une prédiction | `CAPABILITIES` | Le texte correspond à l'explication SHAP stockée | Préparé |
-| Interpréter les indicateurs | `CAPABILITIES` | Les chiffres cités sont ceux du tableau de bord | Préparé |
-| Exploiter SHAP | `CAPABILITIES` | Aucune importance n'est ajoutée hors résultat SHAP | Préparé |
-| Conseils personnalisés via l'assistant | `CAPABILITIES` | Les conseils viennent du moteur de règles | Préparé |
-| Accès limité aux données réelles | `GROUNDING_RULES`, `LanguageModelProvider` | Le fournisseur reçoit un contexte construit par la plateforme | Préparé |
-| Ne pas inventer de scores ni de statistiques | `GROUNDING_RULES` | Si la donnée manque, la réponse le dit | Préparé |
-| API LLM ou modèle open source | `backend/app/services/assistant/provider.py` | Un fournisseur peut être branché sans modifier les règles d'ancrage | Préparé |
+| Questions sur la productivité | `CAPABILITIES`, `backend/app/services/assistant/dialogue.py` | La réponse s'appuie sur un extrait de données disponibles | Prêt |
+| Expliquer une prédiction | `CAPABILITIES`, `backend/tests/test_assistant.py` | Le texte correspond à l'explication SHAP stockée | Prêt |
+| Interpréter les indicateurs | `CAPABILITIES` | Les chiffres cités sont ceux du tableau de bord | Prêt |
+| Exploiter SHAP | `CAPABILITIES` | Aucune importance n'est ajoutée hors résultat SHAP | Prêt |
+| Conseils personnalisés via l'assistant | `CAPABILITIES` | Les conseils viennent du moteur de règles | Prêt |
+| Accès limité aux données réelles | `GROUNDING_RULES`, `LanguageModelProvider` | Le fournisseur reçoit un contexte construit par la plateforme | Prêt |
+| Ne pas inventer de scores ni de statistiques | `GROUNDING_RULES`, `backend/tests/test_assistant.py` | Si la donnée manque, la réponse le dit | Prêt |
+| API LLM ou modèle open source | `backend/app/services/assistant/provider.py` (`LanguageModelProvider`, `FormateurAncre` par défaut) | Un fournisseur peut être branché sans modifier les règles d'ancrage | Prêt |
 
 ## Historique et administration
 

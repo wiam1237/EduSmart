@@ -70,6 +70,7 @@ envoyée n'est jamais renvoyée.
 | `GET /api/dashboard/indicators` | connecté |
 | `GET /api/dashboard/shap-global` | connecté |
 | `GET /api/dashboard/me` | connecté |
+| `POST /api/assistant/questions` | connecté |
 | `GET /api/admin/users` | administrateur |
 | `GET /api/admin/users/{id}` | administrateur |
 | `PATCH /api/admin/users/{id}` | administrateur |
@@ -667,6 +668,37 @@ récente, pour une courbe. Sans aucune prédiction, `nombre_predictions` vaut 0,
 
 `variation_depuis_precedente` est le dernier score moins l'avant-dernier.
 Elle vaut `null` s'il y a moins de deux prédictions.
+
+## Assistant
+
+### `POST /api/assistant/questions` — connecté
+
+Répond à une question à partir des résultats déjà calculés : prédiction et
+contributions SHAP, recommandations enregistrées, statistiques personnelles,
+indicateurs du jeu d'entraînement ou importance SHAP globale. Si la donnée
+nécessaire manque, `donnees_manquantes` n'est pas vide et `reponse` le dit,
+sans chiffre de remplacement. Le fournisseur de langage n'est pas appelé dans
+ce cas.
+
+`prediction_id` est facultatif. S'il est fourni, la prédiction doit appartenir
+au compte connecté (404 sinon). Sinon, les questions sur un score utilisent la
+prédiction la plus récente.
+
+Requête : `{"question": "Pourquoi ce score ?", "prediction_id": null}`.
+
+Réponse 200 :
+
+```json
+{
+  "capacite": "explication_prediction_individuelle",
+  "reponse": "Prédiction n°1 … score estimé 17,83 sur 100 …",
+  "sources": [{"type": "prediction", "description": "Prédiction n°1 enregistrée sur votre compte."}],
+  "donnees_manquantes": [],
+  "avertissement": "Cette réponse reprend uniquement des résultats déjà calculés. Une prédiction reste une estimation, pas une mesure."
+}
+```
+
+Une question vide ou composée d'espaces donne 422. Sans jeton : 401.
 
 ## Administration
 

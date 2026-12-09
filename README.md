@@ -4,12 +4,10 @@ Plateforme web pour l'analyse, la prédiction et l'amélioration de la
 productivité des étudiants, avec un assistant conversationnel branché
 sur les résultats réels.
 
-Cette version fournit la préparation des données, l'analyse exploratoire,
-le modèle de prédiction, son explicabilité SHAP et les recommandations
-personnalisées (voir « Données et modèle »), ainsi que l'API complète
-(comptes, prédictions, historique, tableau de bord, simulation), PostgreSQL
-et Docker. Le jeu de données n'est pas versionné ; les écrans du frontend
-restent à faire.
+Cette version fournit les données, le modèle, l'API et les écrans : connexion,
+prédiction expliquée, historique, tableau de bord, recommandations, assistant
+ancré sur les résultats enregistrés et administration. Le jeu de données n'est
+pas versionné.
 
 **Reprendre le projet** : [docs/PASSATION.md](docs/PASSATION.md). Référence
 des routes pour le frontend : [docs/API.md](docs/API.md).
@@ -216,6 +214,22 @@ docker compose down
 
 Les données PostgreSQL restent dans le volume `postgres_data`.
 Pour supprimer aussi ce volume : `docker compose down -v`.
+
+## Production
+
+Le fichier `docker-compose.yml` sert au développement (rechargement du code).
+Pour une image figée :
+
+```bash
+# Dans .env : ENVIRONMENT=production et une JWT_SECRET_KEY générée
+# (python -c "import secrets; print(secrets.token_urlsafe(48))").
+# L'API refuse la clé d'exemple dès que ENVIRONMENT n'est pas development.
+docker compose -f docker-compose.prod.yml up --build
+```
+
+L'interface est alors sur http://127.0.0.1:8080. Nginx sert le build React et
+transmet `/api` à l'API. `models/` et `data/processed/` doivent déjà exister
+(voir [docs/PASSATION.md](docs/PASSATION.md)).
 
 ## Si un port est déjà pris
 
